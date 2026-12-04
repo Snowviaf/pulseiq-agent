@@ -1,6 +1,6 @@
-"""Database tests against a real database, one run per dialect.
+"""Database tests against a real database: evidence items ``postgres``, ``mariadb`` and ``mssql``.
 
-Each runs only when its environment variable holds a plain (not encrypted) connection string to a
+Each item needs its environment variable to hold a plain (not encrypted) connection string to a
 TEST database, in the driver's own format:
 
 * ``PULSEIQ_TEST_POSTGRES``  libpq string, a login allowed to create tables in schema nova_pulseiq
@@ -8,16 +8,15 @@ TEST database, in the driver's own format:
 * ``PULSEIQ_TEST_MSSQL``     ODBC string to a database where the DBA has ALREADY run the MSSQL
                              script. These tests never apply a script on MSSQL.
 
-Otherwise they are skipped, and reported as "not run".
+Without it the test FAILS and names the variable (``evidence/conftest.py``); it never skips.
 
-What they prove: the script applies (Postgres, MariaDB) and the TABLE has the columns (read from
-information_schema, not from the journal); a run row round-trips with every value intact; the cost
-total and the purge select by created_on correctly.
+What they prove: the script applies (Postgres, MariaDB) and the TABLE has the columns, widths and
+nullability (read from information_schema, not from the journal); a run row round-trips with every
+value intact; the cost total and the purge select by created_on correctly.
 """
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -25,6 +24,8 @@ from typing import Any
 
 import pytest
 
+from evidence.columns import EXPECTED_TABLE_COLUMNS, NULLABLE, TEXT_WIDTHS
+from evidence.items import setting_for
 from pulseiq_agents.platform.config import DbType
 from pulseiq_agents.platform.db.interface import MigrationRunner, RunRecord, RunStore
 from pulseiq_agents.platform.db.mariadb import (
@@ -37,47 +38,14 @@ from pulseiq_agents.platform.db.mssql import MsSqlRunStore
 from pulseiq_agents.platform.db.postgres import PostgresMigrationRunner, PostgresRunStore
 from pulseiq_agents.platform.db.register import check_database_at_start_up
 from pulseiq_agents.platform.ids import new_id
-from tests.db.columns import EXPECTED_TABLE_COLUMNS, NULLABLE, TEXT_WIDTHS
 
 TEST_AGENT_CODE = "zz_db_test"  # rows written here carry this code and are deleted afterwards
 
 
-def _env(name: str) -> str:
-    return os.environ.get(name, "")
-
-
 DIALECT_CASES = [
-    pytest.param(
-        "Postgres",
-        "PULSEIQ_TEST_POSTGRES",
-        marks=[
-            pytest.mark.db_postgres,
-            pytest.mark.skipif(
-                not _env("PULSEIQ_TEST_POSTGRES"), reason="not run: PULSEIQ_TEST_POSTGRES not set"
-            ),
-        ],
-    ),
-    pytest.param(
-        "MariaDb",
-        "PULSEIQ_TEST_MARIADB",
-        marks=[
-            pytest.mark.db_mariadb,
-            pytest.mark.skipif(
-                not _env("PULSEIQ_TEST_MARIADB"), reason="not run: PULSEIQ_TEST_MARIADB not set"
-            ),
-        ],
-    ),
-    pytest.param(
-        "MsSql",
-        "PULSEIQ_TEST_MSSQL",
-        marks=[
-            pytest.mark.db_mssql,
-            pytest.mark.skipif(
-                not _env("PULSEIQ_TEST_MSSQL"),
-                reason="not run: PULSEIQ_TEST_MSSQL not set (MSSQL tests held, expert reply Q19)",
-            ),
-        ],
-    ),
+    pytest.param("Postgres", "postgres", marks=pytest.mark.evidence("postgres"), id="postgres"),
+    pytest.param("MariaDb", "mariadb", marks=pytest.mark.evidence("mariadb"), id="mariadb"),
+    pytest.param("MsSql", "mssql", marks=pytest.mark.evidence("mssql"), id="mssql"),
 ]
 
 
@@ -174,9 +142,9 @@ def _far_past() -> datetime:
     return datetime(2001, 1, 1, tzinfo=UTC)
 
 
-@pytest.mark.parametrize(("db_type", "variable"), DIALECT_CASES)
-def test_migration_and_table_shape(db_type: DbType, variable: str) -> None:
-    connection = _env(variable)
+@pytest.mark.parametrize(("db_type", "item"), DIALECT_CASES)
+def test_migration_and_table_shape(db_type: DbType, item: str) -> None:
+    connection = setting_for(item)
     runner = _runner(db_type, connection)
     if runner is not None:
         run_migrations(db_type, runner)
@@ -195,9 +163,9 @@ def test_migration_and_table_shape(db_type: DbType, variable: str) -> None:
         assert nullable == (column in NULLABLE), (column, "nullable" if nullable else "not null")
 
 
-@pytest.mark.parametrize(("db_type", "variable"), DIALECT_CASES)
-def test_run_row_round_trip_cost_and_purge(db_type: DbType, variable: str) -> None:
-    store = _store(db_type, _env(variable))
+@pytest.mark.parametrize(("db_type", "item"), DIALECT_CASES)
+def test_run_row_round_trip_cost_and_purge(db_type: DbType, item: str) -> None:
+    store = _store(db_type, setting_for(item))
     ancient = _far_past()
     old = _record(ancient, cost="0.500000")
     recent = _record(ancient + timedelta(days=1), cost="0.250000")

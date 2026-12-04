@@ -73,8 +73,8 @@ def test_empty_key_is_refused() -> None:
 
 def test_matches_dotnet_aes_output() -> None:
     """Values encrypted by .NET Framework's own AES, repeating cipher.cs EncryptWithKey step by step
-    in Windows PowerShell 5.1. A cross-check with a real .NET implementation; the parity test below,
-    against nova-cipher itself, is separate."""
+    in Windows PowerShell 5.1. A cross-check with a real .NET implementation; the parity test
+    against nova-cipher itself is in the evidence run (evidence/test_cipher_parity.py)."""
     sample = json.loads((FIXTURES / "dotnet_framework_sample.json").read_text(encoding="utf-8"))
     key = key_from_text(sample["key_text"])
 
@@ -82,24 +82,6 @@ def test_matches_dotnet_aes_output() -> None:
     for item in sample["samples"]:
         assert item["mode"] == "CBC"
         assert item["padding"] == "PKCS7"
-        assert decrypt(item["encrypted"], key) == item["plain_text"]
-
-
-NOVA_CIPHER_SAMPLE = FIXTURES / "nova_cipher_sample.json"
-
-
-@pytest.mark.skipif(
-    not NOVA_CIPHER_SAMPLE.exists(),
-    reason="not run: the nova-cipher sample is owed by RJ or DevOps (Q28)",
-)
-def test_parity_with_nova_cipher() -> None:
-    """Expects {"key_text": ..., "samples": [{"encrypted": ..., "plain_text": ...}, ...]},
-    each made by `nova-cipher encrypt` with a throwaway key."""
-    sample = json.loads(NOVA_CIPHER_SAMPLE.read_text(encoding="utf-8"))
-    key = key_from_text(sample["key_text"])
-
-    assert sample["samples"]
-    for item in sample["samples"]:
         assert decrypt(item["encrypted"], key) == item["plain_text"]
 
 

@@ -28,12 +28,14 @@ uv sync                                    # Python 3.14 and the locked packages
 uv run ruff format --check src tests tools
 uv run ruff check src tests tools
 uv run mypy                                # strict
-uv run pytest                              # no network, no model, no database
+uv run pytest                              # the unit run: no network, no model, no database
 uv run python tools/check_contract.py      # Spectral (Nova rules), relapse test, generated-vs-contract
 uv run python tools/check_naming_registry.py
 ```
 
-Database tests run when `PULSEIQ_TEST_POSTGRES`, `PULSEIQ_TEST_MARIADB` or `PULSEIQ_TEST_MSSQL` holds a plain connection string to a test database (see `tests/db/test_run_store.py`). The MSSQL ones never apply a script.
+**Two runs. A skip never counts as a pass in either.**
+- **Unit run**, `uv run pytest`: proves the code's behaviour with nothing from outside (no network, model or database). It is never evidence for a database or for the cipher.
+- **Evidence run**, `uv run pytest evidence` (or `--items postgres,mariadb,mssql,cipher`): proves the database scripts and queries on each dialect and parity with nova-cipher. Nothing skips: a missing setting or sample fails and names what is missing, and MSSQL shows as held. S0 is signed off when this run is fully green on the STUK staging set-up.
 
-Local Postgres 17.12 and MariaDB 11.4.14 (Windows, Git Bash): `tools/local_db.sh setup`, then `pulseiq-agents migrate` for each and `tools/local_db.sh grants`; `eval "$(tools/local_db.sh env)"` then `uv run pytest tests/db`.
+Local Postgres 17.12 and MariaDB 11.4.14 (Windows, Git Bash): `tools/local_db.sh setup`, then `pulseiq-agents migrate` for each and `tools/local_db.sh grants`; `eval "$(tools/local_db.sh env)"` then `uv run pytest evidence --items postgres,mariadb`.
 `tools/local_db.sh stop` stops both servers; `tools/local_db.sh remove` also deletes `.local-db/`. The header of the script says what it downloads and where.

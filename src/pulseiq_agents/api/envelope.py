@@ -6,7 +6,8 @@
   setting it here, outside everything else, covers that case.)
 * One server span per request, when tracing is on.
 * One log line per request: method, path, status, duration. Never a body or a header value.
-* An exception nothing else handled becomes a Problem Details 500, with no stack trace sent.
+* An exception nothing else handled becomes a Problem Details 500, with no stack trace sent. It
+  is logged by type and place only, never its message (``logs.error_fields``).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from pulseiq_agents.api.problems import server_error_response
 from pulseiq_agents.platform import telemetry_attributes as attr
 from pulseiq_agents.platform.ids import accept_correlation_id
-from pulseiq_agents.platform.logs import CORRELATION_ID
+from pulseiq_agents.platform.logs import CORRELATION_ID, error_fields
 
 CORRELATION_HEADER = b"x-correlation-id"
 
@@ -80,8 +81,11 @@ class RequestEnvelopeMiddleware:
         ) as span:
             try:
                 await self._app(scope, receive, send_with_correlation)
-            except Exception:  # noqa: BLE001 - last resort: logged with traceback, answered 500
-                _log.exception("Unhandled error", extra={"method": method, "path": path})
+            except Exception as error:  # noqa: BLE001 - last resort: logged by type and place, 500
+                _log.error(
+                    "Unhandled error",
+                    extra={"method": method, "path": path, **error_fields(error)},
+                )
                 if not response_started:
                     await server_error_response()(scope, receive, send_with_correlation)
             finally:

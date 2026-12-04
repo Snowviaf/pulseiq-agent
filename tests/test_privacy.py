@@ -129,3 +129,21 @@ def test_an_unexpected_error_is_logged_by_type_and_place_never_its_message(
     assert '"error_type": "builtins.ValueError"' in logs
     assert "models.py" in logs  # where it was raised: tests/models.py, ScriptedModel.respond
     assert REPLY_TEXT not in logs
+
+
+def test_any_logger_passing_exc_info_gets_type_and_place_only(captured_logs: io.StringIO) -> None:
+    """A library that logs with exc_info (logger.exception) must not put the message in the file."""
+
+    def fail() -> None:
+        raise ValueError(f"input was {REPLY_TEXT}")
+
+    try:
+        fail()
+    except ValueError:
+        logging.getLogger("some.library").exception("library failure")
+
+    logs = captured_logs.getvalue()
+    assert "library failure" in logs
+    assert '"error_type": "builtins.ValueError"' in logs
+    assert REPLY_TEXT not in logs
+    assert "Traceback" not in logs

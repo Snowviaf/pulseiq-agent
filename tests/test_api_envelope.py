@@ -139,3 +139,32 @@ def test_simple_response_to_an_allowed_origin_exposes_the_correlation_header(
 def test_only_health_routes_are_get(client: TestClient) -> None:
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert client.get(path).status_code == 404
+
+
+def test_an_unhandled_error_is_logged_by_type_and_place_never_its_message(
+    client: TestClient,
+) -> None:
+    """The log line ties to the response by correlation id; the message never reaches the log."""
+    import io
+    import logging
+
+    from pulseiq_agents.platform.logs import JsonLineFormatter
+
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonLineFormatter())
+    root = logging.getLogger()
+    root.addHandler(handler)
+    try:
+        response = client.post("/test/boom", headers={"X-Correlation-ID": "c-unhandled"})
+    finally:
+        root.removeHandler(handler)
+
+    assert response.status_code == 500
+    logs = stream.getvalue()
+    assert "Unhandled error" in logs
+    assert '"correlation_id": "c-unhandled"' in logs
+    assert '"error_type": "builtins.RuntimeError"' in logs
+    assert "test_api_envelope.py" in logs  # where it was raised
+    assert '"raised_in_function": "boom"' in logs
+    assert "secret internal detail" not in logs

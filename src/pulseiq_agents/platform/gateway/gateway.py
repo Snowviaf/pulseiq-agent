@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-import traceback
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
@@ -60,6 +59,7 @@ from pulseiq_agents.platform.errors import (
 )
 from pulseiq_agents.platform.gateway.pricing import CURRENCY_CODE, call_cost
 from pulseiq_agents.platform.ids import new_id
+from pulseiq_agents.platform.logs import error_fields
 from pulseiq_agents.platform.purge import RetentionPurger
 from pulseiq_agents.platform.run_context import ModelCall, ModelResult, RunContext
 
@@ -267,17 +267,7 @@ class ModelGateway:
         if isinstance(error, (AgentRunError, UserError, TimeoutError)):
             _log.warning("Model call failed", extra={"error_type": type(error).__name__})
             return
-        frames = traceback.extract_tb(error.__traceback__)
-        where = frames[-1] if frames else None
-        _log.error(
-            "Model call failed unexpectedly",
-            extra={
-                "error_type": f"{type(error).__module__}.{type(error).__qualname__}",
-                "raised_in_file": where.filename if where else None,
-                "raised_at_line": where.lineno if where else None,
-                "raised_in_function": where.name if where else None,
-            },
-        )
+        _log.error("Model call failed unexpectedly", extra=error_fields(error))
 
     def _record(
         self,

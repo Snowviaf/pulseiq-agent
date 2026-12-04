@@ -13,6 +13,7 @@ import json
 import logging
 import logging.handlers
 import sys
+import traceback
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
@@ -53,8 +54,10 @@ class JsonLineFormatter(logging.Formatter):
                 entry[key] = (
                     value if isinstance(value, (str, int, float, bool, type(None))) else str(value)
                 )
-        if record.exc_info:
-            entry["exception"] = self.formatException(record.exc_info)
+        if record.exc_info and record.exc_info[1] is not None:
+            # Any logger, a library's included, that passes exc_info gets the same rule as our
+            # own code: type and place only, never the message or the traceback.
+            entry.update(error_fields(record.exc_info[1]))
         return json.dumps(entry, ensure_ascii=False)
 
 
@@ -82,3 +85,20 @@ def configure_logging(settings: LoggingSettings, *, to_file: bool = True) -> Non
     root.setLevel(settings.level)
     for name in _QUIET_LIBRARIES:
         logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def error_fields(error: BaseException) -> dict[str, object]:
+    """Log fields for an unexpected exception: its type and where it was raised. Nothing else.
+
+    Never the message and never a traceback: a message can quote what the code was handling (a
+    validation error prints its input; a provider error can quote a model reply). The correlation
+    id on the same log line ties it to the response.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    where = frames[-1] if frames else None
+    return {
+        "error_type": f"{type(error).__module__}.{type(error).__qualname__}",
+        "raised_in_file": where.filename if where else None,
+        "raised_at_line": where.lineno if where else None,
+        "raised_in_function": where.name if where else None,
+    }

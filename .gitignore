@@ -9,3 +9,4 @@ dist/
 # local settings and secrets never go in the repository
 appsettings.local.json
 .env
+.local-db/

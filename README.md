@@ -34,3 +34,6 @@ uv run python tools/check_naming_registry.py
 ```
 
 Database tests run when `PULSEIQ_TEST_POSTGRES`, `PULSEIQ_TEST_MARIADB` or `PULSEIQ_TEST_MSSQL` holds a plain connection string to a test database (see `tests/db/test_run_store.py`). The MSSQL ones never apply a script.
+
+Local Postgres 17.12 and MariaDB 11.4.14 (Windows, Git Bash): `tools/local_db.sh setup`, then `pulseiq-agents migrate` for each and `tools/local_db.sh grants`; `eval "$(tools/local_db.sh env)"` then `uv run pytest tests/db`.
+`tools/local_db.sh stop` stops both servers; `tools/local_db.sh remove` also deletes `.local-db/`. The header of the script says what it downloads and where.

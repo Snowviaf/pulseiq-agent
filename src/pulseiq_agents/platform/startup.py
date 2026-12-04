@@ -14,6 +14,8 @@ from pulseiq_agents.platform.auth.jwks import JwksCache
 from pulseiq_agents.platform.auth.tokens import TokenValidator
 from pulseiq_agents.platform.clock import utc_now
 from pulseiq_agents.platform.config import SETTINGS_FILE_NAME, load_settings
+from pulseiq_agents.platform.db.register import RunRegister, check_database_at_start_up, open_store
+from pulseiq_agents.platform.errors import DatabaseStartupError
 from pulseiq_agents.platform.logs import configure_logging
 from pulseiq_agents.platform.secrets import decrypt_secrets
 from pulseiq_agents.platform.services import Services
@@ -28,7 +30,7 @@ def build_services(
     *,
     log_to_file: bool = True,
 ) -> Services:
-    """Load settings, decrypt every secret, configure logging and tracing, build the services.
+    """Load settings, decrypt every secret, check the database, and build the services.
 
     Raises :class:`~pulseiq_agents.platform.errors.StartupError` on any failure.
     """
@@ -37,10 +39,19 @@ def build_services(
     secrets = decrypt_secrets(settings, env)  # refuses to start if any secret fails
     configure_logging(settings.logging, to_file=log_to_file)
     telemetry = build_telemetry(settings.open_telemetry, __version__)
+    try:
+        store = open_store(settings.database.db_type, secrets.database_connection_string)
+    except (
+        ValueError
+    ) as error:  # a connection string in the wrong format, or garbage from a wrong key
+        raise DatabaseStartupError(f"Database:ConnectionString is not usable: {error}") from error
+    check_database_at_start_up(store, settings.database.db_type)
     http_client = httpx.AsyncClient()
     jwks = JwksCache(settings.common_ux_service.base_url, http_client, utc_now)
-    _log.info("Configuration loaded and secrets decrypted", extra={"service_version": __version__})
-    del secrets  # used by the database and the model gateway from task 5 on
+    _log.info(
+        "Started: configuration loaded, secrets decrypted, database checked",
+        extra={"service_version": __version__, "db_type": settings.database.db_type},
+    )
     return Services(
         settings=settings,
         telemetry=telemetry,
@@ -48,4 +59,5 @@ def build_services(
         http_client=http_client,
         jwks=jwks,
         token_validator=TokenValidator(settings.jwt, jwks),
+        run_register=RunRegister(store, settings.database.db_type),
     )

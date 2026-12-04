@@ -16,7 +16,7 @@ from pulseiq_agents import __version__
 from pulseiq_agents.api.cors import NovaCorsMiddleware, OriginPolicy
 from pulseiq_agents.api.envelope import RequestEnvelopeMiddleware
 from pulseiq_agents.api.problems import install_problem_handlers
-from pulseiq_agents.api.routes import health
+from pulseiq_agents.api.routes import health, health_db
 from pulseiq_agents.platform.services import Services
 
 
@@ -41,6 +41,7 @@ def create_app(services: Services) -> FastAPI:
     app.state.services = services
     install_problem_handlers(app)
     app.include_router(health.router)
+    app.include_router(health_db.router)
 
     # Added last is outermost: the envelope wraps CORS, so a preflight also gets a correlation id.
     app.add_middleware(

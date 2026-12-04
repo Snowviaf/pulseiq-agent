@@ -1,0 +1,190 @@
+"""Database layer without a database: scripts, start-up check, migrate rules, /health/db."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pulseiq_agents.api.app import create_app
+from pulseiq_agents.platform.config import Settings
+from pulseiq_agents.platform.db.mariadb import connection_arguments
+from pulseiq_agents.platform.db.migrate import migration_runner, run_migrations
+from pulseiq_agents.platform.db.register import check_database_at_start_up
+from pulseiq_agents.platform.db.scripts import scripts_for, split_statements
+from pulseiq_agents.platform.errors import ConfigurationError, DatabaseStartupError
+from tests.fakes import InMemoryMigrationRunner, InMemoryRunStore
+from tests.support import make_services
+
+DIALECTS = ("MsSql", "Postgres", "MariaDb")
+EXPECTED_COLUMNS = [
+    "id", "tenant_id", "company_code", "branch_code", "ai_agent_code", "ai_agent_version",
+    "prompt_version", "model_name", "caller_code", "status_code", "failure_class_code",
+    "input_token_count", "output_token_count", "model_cost_amount", "model_cost_currency_code",
+    "duration_ms", "correlation_id", "lock_ver", "frz_ind", "created_by", "created_on",
+    "updated_by", "updated_on", "updated_at",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("db_type", DIALECTS)
+def test_each_dialect_has_v001_with_every_column(db_type: str) -> None:
+    scripts = scripts_for(db_type)  # type: ignore[arg-type]
+
+    assert [s.journal_name.rsplit(".", 2)[-2] for s in scripts] == [
+        "V001__create_pulseiq_agents_run"
+    ]
+    body = scripts[0].sql
+    for column in EXPECTED_COLUMNS:
+        assert re.search(rf"[`\s]{column}[`\s]", body), f"{db_type}: column {column} missing"
+
+
+@pytest.mark.parametrize("db_type", DIALECTS)
+def test_every_table_reference_names_its_database_or_schema(db_type: str) -> None:
+    sql = scripts_for(db_type)[0].sql  # type: ignore[arg-type]
+    references = re.findall(r"(?:TABLE(?: IF NOT EXISTS)?|ON|INTO)\s+([`\w.]+)", sql)
+
+    assert references
+    for reference in references:
+        if reference.upper() in {"NOVA_PULSEIQ.SYS.INDEXES"}:
+            continue
+        assert reference.replace("`", "").startswith("nova_pulseiq."), reference
+
+
+def test_mssql_script_text_columns_are_all_nvarchar() -> None:
+    sql = scripts_for("MsSql")[0].sql
+
+    assert not re.search(r"\s(?<!n)varchar\(", sql)
+    assert "char(36)" not in sql.lower()
+
+
+@pytest.mark.parametrize("db_type", DIALECTS)
+def test_constraint_and_index_names_are_under_63_characters(db_type: str) -> None:
+    sql = scripts_for(db_type)[0].sql  # type: ignore[arg-type]
+    names = re.findall(r"(?:CONSTRAINT|INDEX)\s+`?(\w+)`?", sql)
+
+    assert names
+    assert all(len(name) < 63 for name in names), names
+
+
+def test_mssql_script_writes_its_own_journal_row_with_the_expected_name() -> None:
+    script = scripts_for("MsSql")[0]
+
+    assert (
+        script.journal_name == "pulseiq_agents.migrations.mssql.V001__create_pulseiq_agents_run.sql"
+    )
+    assert f"N'{script.journal_name}'" in script.sql
+
+
+def test_split_statements() -> None:
+    sql = "-- comment\nCREATE TABLE a\n(\n  x int\n);\n\n-- another\nCREATE INDEX i ON a (x);\n"
+
+    assert split_statements(sql) == ["CREATE TABLE a\n(\n  x int\n)", "CREATE INDEX i ON a (x)"]
+
+
+def test_split_statements_refuses_an_unterminated_script() -> None:
+    with pytest.raises(ValueError, match="does not end"):
+        split_statements("CREATE TABLE a (x int)")
+
+
+@pytest.mark.parametrize("db_type", ["Postgres", "MariaDb"])
+def test_shipped_scripts_split_cleanly(db_type: str) -> None:
+    statements = split_statements(scripts_for(db_type)[0].sql)  # type: ignore[arg-type]
+
+    assert statements[0].startswith("CREATE TABLE IF NOT EXISTS")
+
+
+# --- start-up check -----------------------------------------------------------------------------
+
+
+def test_start_up_check_passes_when_every_script_is_journalled() -> None:
+    store = InMemoryRunStore(applied={s.journal_name for s in scripts_for("Postgres")})
+
+    check_database_at_start_up(store, "Postgres")
+
+
+def test_start_up_refuses_when_a_script_is_missing_from_the_journal() -> None:
+    with pytest.raises(DatabaseStartupError, match="pulseiq-agents migrate"):
+        check_database_at_start_up(InMemoryRunStore(), "Postgres")
+
+
+def test_start_up_on_mssql_points_at_the_dba() -> None:
+    with pytest.raises(DatabaseStartupError, match="DBA must run the MSSQL script"):
+        check_database_at_start_up(InMemoryRunStore(), "MsSql")
+
+
+def test_start_up_refuses_when_the_database_is_unreachable() -> None:
+    with pytest.raises(DatabaseStartupError, match="ENCRYPTION_KEY is right"):
+        check_database_at_start_up(InMemoryRunStore(reachable=False), "Postgres")
+
+
+# --- migrate ------------------------------------------------------------------------------------
+
+
+def test_migrate_refuses_on_mssql_whatever_the_environment() -> None:
+    with pytest.raises(ConfigurationError, match="never runs on MSSQL"):
+        migration_runner(
+            "MsSql", {"PULSEIQ_AGENTS_ADMIN_CONNECTION_STRING": "x", "ENCRYPTION_KEY": "k"}
+        )
+
+
+def test_migrate_needs_the_admin_connection_string() -> None:
+    with pytest.raises(ConfigurationError, match="PULSEIQ_AGENTS_ADMIN_CONNECTION_STRING"):
+        migration_runner("Postgres", {"ENCRYPTION_KEY": "k"})
+
+
+def test_migrate_applies_only_what_is_missing() -> None:
+    runner = InMemoryMigrationRunner()
+
+    first = run_migrations("Postgres", runner)
+    second = run_migrations("Postgres", runner)
+
+    assert runner.journal_created
+    assert first == ["pulseiq_agents.migrations.postgres.V001__create_pulseiq_agents_run.sql"]
+    assert second == []
+
+
+def test_mariadb_connection_string_is_a_json_object_of_known_keys() -> None:
+    assert connection_arguments('{"host": "db", "user": "u", "password": "p"}')["host"] == "db"
+    with pytest.raises(ValueError, match="JSON object"):
+        connection_arguments("Server=db;Uid=u")
+    with pytest.raises(ValueError, match="unknown keys"):
+        connection_arguments('{"host": "db", "init_command": "DROP TABLE x"}')
+
+
+# --- /health/db ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def store() -> InMemoryRunStore:
+    return InMemoryRunStore()
+
+
+@pytest.fixture
+def client(settings: Settings, store: InMemoryRunStore) -> Iterator[TestClient]:
+    with TestClient(create_app(make_services(settings, store=store))) as test_client:
+        yield test_client
+
+
+def test_health_db_names_the_store_as_reachable(client: TestClient) -> None:
+    response = client.get("/health/db")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["database"] == "nova_pulseiq"
+    assert body["reachable"] is True
+    assert body["status"] == "healthy"
+    assert body["db_type"] == "Postgres"
+
+
+def test_health_db_is_503_when_unreachable_without_the_driver_message(
+    client: TestClient, store: InMemoryRunStore
+) -> None:
+    store.reachable = False
+
+    response = client.get("/health/db")
+
+    assert response.status_code == 503
+    assert response.json()["reachable"] is False
+    assert "database down" not in response.text

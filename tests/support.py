@@ -16,9 +16,11 @@ from opentelemetry import trace
 from pulseiq_agents.platform.auth.jwks import JwksCache
 from pulseiq_agents.platform.auth.tokens import TokenValidator
 from pulseiq_agents.platform.config import Settings
+from pulseiq_agents.platform.db.register import RunRegister
 from pulseiq_agents.platform.services import Services
 from pulseiq_agents.platform.telemetry import Telemetry
 from tests.conftest import TEST_AUDIENCE, TEST_ISSUER
+from tests.fakes import InMemoryRunStore
 
 KID = "nova-2026-09"  # the kid the card expects on STUK staging tokens
 
@@ -100,6 +102,7 @@ def make_services(
     common_ux: FakeCommonUx | None = None,
     clock: SettableClock | None = None,
     tracer: trace.Tracer | None = None,
+    store: InMemoryRunStore | None = None,
 ) -> Services:
     common_ux = common_ux or FakeCommonUx()
     clock = clock or SettableClock()
@@ -112,4 +115,5 @@ def make_services(
         http_client=http_client,
         jwks=jwks,
         token_validator=TokenValidator(settings.jwt, jwks),
+        run_register=RunRegister(store or InMemoryRunStore(), settings.database.db_type),
     )

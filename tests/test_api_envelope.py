@@ -10,18 +10,14 @@ from fastapi.testclient import TestClient
 
 from pulseiq_agents.api.app import create_app
 from pulseiq_agents.platform.config import Settings
-from pulseiq_agents.platform.services import Services
-from pulseiq_agents.platform.telemetry import Telemetry
+from tests.support import make_services
 
 NOVA_ORIGIN = "https://novadhruv.lovable.app"
 
 
 @pytest.fixture
 def client(settings: Settings) -> Iterator[TestClient]:
-    from opentelemetry import trace
-
-    services = Services(settings=settings, telemetry=Telemetry(trace.NoOpTracer(), lambda: None))
-    app = create_app(services)
+    app = create_app(make_services(settings))
 
     broken = APIRouter()
 

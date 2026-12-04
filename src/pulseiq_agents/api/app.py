@@ -6,6 +6,8 @@ No route reads configuration or makes a connection itself: everything arrives in
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
@@ -21,7 +23,15 @@ from pulseiq_agents.platform.services import Services
 def create_app(services: Services) -> FastAPI:
     """The application. ``/docs``, ``/redoc`` and ``/openapi.json`` are switched off: the only
     GET routes are the health checks, and the contract is the hand-written OpenAPI file."""
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        await services.jwks.refresh()  # a failure only warns: CommonUX may start after us
+        yield
+        await services.close()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="pulseiq-agents",
         version=__version__,
         docs_url=None,

@@ -68,7 +68,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106", "S108"]  # assert and test secrets are fine in tests
+"tests/**" = ["S101", "S105", "S106", "S107", "S108"]  # assert and test secrets are fine in tests
 "src/pulseiq_agents/cli/**" = ["T20"]           # the CLI prints by design
 
 [tool.ruff.format]

@@ -134,7 +134,7 @@ def validation_errors_by_field(problems: Sequence[Mapping[str, Any]]) -> dict[st
     errors: dict[str, list[str]] = {}
     for problem in problems:
         location = [str(part) for part in problem.get("loc", ()) if part != "body"]
-        field = ".".join(location) or "body"
+        field = "body" if problem.get("type") == "json_invalid" else ".".join(location) or "body"
         errors.setdefault(field, []).append(_message_for(problem.get("type", ""), field, problem))
     return errors
 

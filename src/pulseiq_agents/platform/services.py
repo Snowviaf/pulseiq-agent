@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import httpx
+
+from pulseiq_agents.platform.auth.jwks import JwksCache
+from pulseiq_agents.platform.auth.tokens import TokenValidator
+from pulseiq_agents.platform.clock import Clock
 from pulseiq_agents.platform.config import Settings
 from pulseiq_agents.platform.telemetry import Telemetry
 
@@ -14,3 +19,12 @@ class Services:
 
     settings: Settings
     telemetry: Telemetry
+    clock: Clock
+    http_client: httpx.AsyncClient
+    jwks: JwksCache
+    token_validator: TokenValidator
+
+    async def close(self) -> None:
+        """Release connections at shut-down."""
+        await self.http_client.aclose()
+        self.telemetry.shutdown()

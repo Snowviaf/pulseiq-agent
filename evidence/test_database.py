@@ -17,6 +17,7 @@ value intact; the cost total and the purge select by created_on correctly.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -108,8 +109,14 @@ def _table_columns(db_type: DbType, connection: str) -> dict[str, Column]:
     }
 
 
-def _record(created_on: datetime) -> RunRecord:
-    """A test row: tagged zz_db_test, cost zero, so it can never move a day's cost total."""
+def _record(created_on: datetime, cost: str) -> RunRecord:
+    """A test row, tagged zz_db_test.
+
+    Expert rule: a test row may cost more than zero only if it is dated in 2001, where it can
+    never move a real day's total; every row here is.
+    """
+    if created_on.year != 2001 and Decimal(cost) != 0:
+        raise AssertionError("a test row with a cost must be dated in 2001")
     return RunRecord(
         id=new_id(),
         tenant_id="TEST",
@@ -124,7 +131,7 @@ def _record(created_on: datetime) -> RunRecord:
         failure_class_code=None,
         input_token_count=21,
         output_token_count=3,
-        model_cost_amount=Decimal(0),
+        model_cost_amount=Decimal(cost),
         model_cost_currency_code="USD",
         duration_ms=812,
         correlation_id="db-test-ÆØÅ",
@@ -136,9 +143,22 @@ def _record(created_on: datetime) -> RunRecord:
     )
 
 
-def _far_past() -> datetime:
-    """Test rows are dated here: older than any real row, so no real row shares their window."""
-    return datetime(2001, 1, 1, tzinfo=UTC)
+# The cost window: two dates in 2001. cost_since(LOWER) - cost_since(UPPER) is the total of rows
+# with LOWER <= created_on < UPPER. A real row (from 2026 on) is in both totals and cancels out.
+LOWER = datetime(2001, 1, 1, 12, 0, 0, tzinfo=UTC)
+UPPER = datetime(2001, 1, 3, 0, 0, 0, tzinfo=UTC)
+SECOND = timedelta(seconds=1)
+# (created_on, cost, inside the window). Each cost has its own digit, so a wrongly counted row
+# shows in the result.
+COST_ROWS = [
+    (LOWER - SECOND, "0.400000", False),  # just before the lower date
+    (LOWER, "0.100000", True),  # exactly the lower date: counted
+    (datetime(2001, 1, 2, tzinfo=UTC), "0.020000", True),
+    (UPPER - SECOND, "0.003000", True),  # just before the upper date
+    (UPPER, "5.000000", False),  # exactly the upper date: not counted
+    (UPPER + SECOND, "0.700000", False),  # just after the upper date
+]
+EXPECTED_IN_WINDOW = Decimal("0.123000")
 
 
 def _remove_test_rows(store: RunStore) -> None:
@@ -183,31 +203,32 @@ def test_migration_and_table_shape(db_type: DbType, item: str) -> None:
 
 
 @pytest.mark.parametrize(("db_type", "item"), DIALECT_CASES)
-def test_run_row_round_trip_cost_and_purge(db_type: DbType, item: str) -> None:
+def test_run_row_round_trip_cost_sum_and_purge(
+    db_type: DbType, item: str, record_property: Callable[[str, object], None]
+) -> None:
     store = _store(db_type, setting_for(item))
     _require_service_login_on_mssql(db_type, store)
     _remove_test_rows(store)  # in case an earlier run died half-way
-    ancient = _far_past()
-    old = _record(ancient)
-    recent = _record(ancient + timedelta(days=1))
+    rows = [(_record(when, cost), inside) for when, cost, inside in COST_ROWS]
+    assert sum(r.model_cost_amount for r, inside in rows if inside) == EXPECTED_IN_WINDOW
     try:
-        store.insert_run(old)
-        store.insert_run(recent)
+        for row, _inside in rows:
+            store.insert_run(row)
 
-        assert store.get_run(recent.id) == recent  # every value, the non-ASCII correlation id too
+        middle = rows[2][0]
+        assert store.get_run(middle.id) == middle  # every value, the non-ASCII correlation id too
 
-        # Test rows cost zero (expert condition), so the window's total is unchanged by them.
-        in_window = store.cost_since(ancient + timedelta(hours=12)) - store.cost_since(
-            ancient + timedelta(days=2)
-        )
-        assert in_window == Decimal(0)
+        # The sum and both boundaries, proved on this database. Real rows cancel out.
+        in_window = store.cost_since(LOWER) - store.cost_since(UPPER)
+        assert in_window == EXPECTED_IN_WINDOW, f"cost window total {in_window}, expected 0.123000"
+        record_property("evidence_note", "cost sum and boundaries proved on a real database")
 
-        deleted = store.purge_batch(
-            ancient + timedelta(hours=1), 1000, ai_agent_code=TEST_AGENT_CODE
-        )
+        # The purge deletes rows strictly older than its cut-off, and only tagged ones.
+        before_lower, at_lower = rows[0][0], rows[1][0]
+        deleted = store.purge_batch(LOWER, 1000, ai_agent_code=TEST_AGENT_CODE)
         assert deleted == 1
-        assert store.get_run(old.id) is None
-        assert store.get_run(recent.id) is not None
+        assert store.get_run(before_lower.id) is None
+        assert store.get_run(at_lower.id) is not None
     finally:
         _remove_test_rows(store)
-    assert store.get_run(recent.id) is None
+    assert all(store.get_run(row.id) is None for row, _inside in rows)

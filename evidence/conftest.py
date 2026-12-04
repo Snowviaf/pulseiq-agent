@@ -38,10 +38,12 @@ def pytest_configure(config: pytest.Config) -> None:
         raise pytest.UsageError(f"unknown evidence item(s): {unknown}; known: {list(ITEMS)}")
     config.stash[_REQUESTED] = requested
     config.stash[_OUTCOMES] = {}
+    config.stash[_NOTES] = {}
 
 
 _REQUESTED = pytest.StashKey[list[str]]()
 _OUTCOMES = pytest.StashKey[dict[str, list[tuple[str, str]]]]()
+_NOTES = pytest.StashKey[dict[str, list[str]]]()
 
 
 def _item_of(node: pytest.Item) -> str:
@@ -71,6 +73,10 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
     if report.when == "call" or report.failed:
         text = str(report.longrepr) if report.failed else ""
         item.config.stash[_OUTCOMES].setdefault(_item_of(item), []).append((report.outcome, text))
+    if report.when == "call" and report.passed:
+        for key, value in report.user_properties:
+            if key == "evidence_note":
+                item.config.stash[_NOTES].setdefault(_item_of(item), []).append(str(value))
 
 
 def pytest_terminal_summary(
@@ -88,7 +94,10 @@ def pytest_terminal_summary(
             continue
         failures = [text for status, text in results if status == "failed"]
         if not failures:
-            terminalreporter.write_line(f"{name:9s} passed ({len(results)} tests)")
+            notes = "; ".join(config.stash[_NOTES].get(name, []))
+            terminalreporter.write_line(
+                f"{name:9s} passed ({len(results)} tests{'; ' + notes if notes else ''})"
+            )
             continue
         missing = next((text for text in failures if MISSING in text), None)
         item = ITEMS[name]

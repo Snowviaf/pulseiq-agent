@@ -77,7 +77,7 @@ The database is unchanged by a rollback. V001 only adds this service's own two t
 
 Proves the MSSQL script, the grants and the queries on the real server. Run by DevOps on the STUK staging box, after the DBA has run the script and the grants (`db/mssql/README.md`). The output goes back to RJ. It needs no `appsettings.json` and no `ENCRYPTION_KEY`.
 
-**What it touches:** only rows with `ai_agent_code = 'zz_db_test'`, at a cost of zero, dated 1 to 2 January 2001. It deletes them at the start and at the end, and every statement that deletes carries that tag in its `WHERE`. It connects as `pulseiq_agents` and refuses to run as any other login.
+**What it touches:** only rows with `ai_agent_code = 'zz_db_test'`: six rows dated 1 to 3 January 2001, with small costs, used to prove the daily cost total. Being dated 2001, they can never count towards a real day. It deletes them at the start and at the end, and every statement that deletes carries that tag in its `WHERE`. It connects as `pulseiq_agents` and refuses to run as any other login.
 
 ```powershell
 cd C:\nova\pulseiq-agents

@@ -37,7 +37,7 @@ from pulseiq_agents.platform.db.mssql import MsSqlRunStore
 from pulseiq_agents.platform.db.postgres import PostgresMigrationRunner, PostgresRunStore
 from pulseiq_agents.platform.db.register import check_database_at_start_up
 from pulseiq_agents.platform.ids import new_id
-from tests.db.columns import EXPECTED_TABLE_COLUMNS
+from tests.db.columns import EXPECTED_TABLE_COLUMNS, NULLABLE, TEXT_WIDTHS
 
 TEST_AGENT_CODE = "zz_db_test"  # rows written here carry this code and are deleted afterwards
 
@@ -97,35 +97,49 @@ def _runner(db_type: DbType, connection: str) -> MigrationRunner | None:
     return None  # never on MSSQL
 
 
-def _table_columns(db_type: DbType, connection: str) -> dict[str, str]:
-    """Column name to data type, read from information_schema."""
+Column = tuple[str, int | None, bool]
+"""Data type (lower case), character width (None if not text), nullable."""
+
+
+def _table_columns(db_type: DbType, connection: str) -> dict[str, Column]:
+    """Every column of pulseiq_agents_run as the database holds it, from information_schema."""
     query = (
-        "SELECT column_name, data_type FROM information_schema.columns "
+        "SELECT column_name, data_type, character_maximum_length, is_nullable "
+        "FROM information_schema.columns "
         "WHERE table_schema = %s AND table_name = 'pulseiq_agents_run'"
     )
     if db_type == "Postgres":
         import psycopg
 
         with psycopg.connect(connection) as conn:
-            return {r[0]: r[1] for r in conn.execute(query, ["nova_pulseiq"]).fetchall()}
-    if db_type == "MariaDb":
+            rows = conn.execute(query, ["nova_pulseiq"]).fetchall()
+    elif db_type == "MariaDb":
         import pymysql
 
         with pymysql.connect(**connection_arguments(connection)) as conn, conn.cursor() as cursor:
             cursor.execute(query, ["nova_pulseiq"])
-            return {str(r[0]).lower(): str(r[1]).lower() for r in cursor.fetchall()}
-    import pyodbc
+            rows = list(cursor.fetchall())
+    else:
+        import pyodbc
 
-    with pyodbc.connect(connection) as conn:
-        rows = (
-            conn.cursor()
-            .execute(
-                "SELECT COLUMN_NAME, DATA_TYPE FROM nova_pulseiq.INFORMATION_SCHEMA.COLUMNS "
-                "WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = 'pulseiq_agents_run'"
+        with pyodbc.connect(connection) as conn:
+            rows = (
+                conn.cursor()
+                .execute(
+                    "SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE "
+                    "FROM nova_pulseiq.INFORMATION_SCHEMA.COLUMNS "
+                    "WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = 'pulseiq_agents_run'"
+                )
+                .fetchall()
             )
-            .fetchall()
+    return {
+        str(name).lower(): (
+            str(data_type).lower(),
+            None if width is None else int(width),
+            nullable == "YES",
         )
-        return {r[0]: r[1] for r in rows}
+        for name, data_type, width, nullable in rows
+    }
 
 
 def _record(created_on: datetime, cost: str = "0.012345") -> RunRecord:
@@ -174,7 +188,11 @@ def test_migration_and_table_shape(db_type: DbType, variable: str) -> None:
 
     assert set(columns) == set(EXPECTED_TABLE_COLUMNS[db_type])
     for column, data_type in EXPECTED_TABLE_COLUMNS[db_type].items():
-        assert columns[column].lower() == data_type, (column, columns[column])
+        actual_type, width, nullable = columns[column]
+        assert actual_type == data_type, (column, actual_type)
+        if column in TEXT_WIDTHS:
+            assert width == TEXT_WIDTHS[column], (column, width)
+        assert nullable == (column in NULLABLE), (column, "nullable" if nullable else "not null")
 
 
 @pytest.mark.parametrize(("db_type", "variable"), DIALECT_CASES)

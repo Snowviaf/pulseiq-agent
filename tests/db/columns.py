@@ -43,3 +43,26 @@ EXPECTED_TABLE_COLUMNS = {
     "MariaDb": _types("varchar", "int", "char", "decimal", "tinyint", "datetime"),
     "MsSql": _types("nvarchar", "int", "uniqueidentifier", "decimal", "bit", "datetime2"),
 }
+
+
+TEXT_WIDTHS = {
+    "tenant_id": 10,
+    "company_code": 10,
+    "branch_code": 10,
+    "ai_agent_code": 50,
+    "ai_agent_version": 20,
+    "prompt_version": 20,
+    "model_name": 100,
+    "caller_code": 10,
+    "status_code": 20,
+    "failure_class_code": 20,
+    "model_cost_currency_code": 3,
+    "correlation_id": 100,
+    "created_by": 10,
+    "updated_by": 10,
+    "updated_at": 50,
+}
+"""Character widths, as the V001 scripts declare them (the same in every dialect)."""
+
+NULLABLE = {"failure_class_code"}
+"""The only column that may be NULL."""

@@ -71,6 +71,7 @@ class RequestEnvelopeMiddleware:
         with self._tracer.start_as_current_span(
             f"{method} {path}",
             kind=SpanKind.SERVER,
+            record_exception=False,  # a stack trace can quote a provider error; see gateway.py
             attributes={
                 attr.HTTP_REQUEST_METHOD: method,
                 attr.HTTP_ROUTE: path,

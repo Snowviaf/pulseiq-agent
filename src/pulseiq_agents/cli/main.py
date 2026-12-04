@@ -1,6 +1,8 @@
 """The ``pulseiq-agents`` command.
 
     pulseiq-agents serve                 run the API (what the Windows service runs)
+    pulseiq-agents run diagnostics       one model check as a scheduled program (caller "job")
+    pulseiq-agents purge                 delete run rows older than Retention:RunDays now
     pulseiq-agents migrate               apply this service's scripts (Postgres and MariaDB only)
 
 Every command takes ``--settings PATH`` (default: ``appsettings.json`` in the current folder).
@@ -11,6 +13,7 @@ database).
 from __future__ import annotations
 
 import argparse
+import asyncio
 import os
 import sys
 from collections.abc import Sequence
@@ -18,11 +21,15 @@ from pathlib import Path
 
 import uvicorn
 
+from pulseiq_agents.agents import diagnostics
 from pulseiq_agents.api.app import create_app
-from pulseiq_agents.platform.config import SETTINGS_FILE_NAME, load_settings
+from pulseiq_agents.platform.config import SERVICE_NAME, SETTINGS_FILE_NAME, load_settings
 from pulseiq_agents.platform.db.migrate import migration_runner, run_migrations
-from pulseiq_agents.platform.errors import StartupError
-from pulseiq_agents.platform.logs import configure_logging
+from pulseiq_agents.platform.errors import ModelCallError, StartupError
+from pulseiq_agents.platform.ids import new_correlation_id
+from pulseiq_agents.platform.logs import CORRELATION_ID, configure_logging
+from pulseiq_agents.platform.run_context import JOB_USER_CODE, RunContext
+from pulseiq_agents.platform.services import Services
 from pulseiq_agents.platform.startup import build_services
 
 EXIT_OK = 0
@@ -48,6 +55,13 @@ def _parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="run the API")
     serve.set_defaults(handler=_serve)
 
+    run = commands.add_parser("run", help="run an agent as a scheduled program (no signed-in user)")
+    run.add_argument("agent", choices=["diagnostics"], help="the agent to run")
+    run.set_defaults(handler=_run_agent)
+
+    purge = commands.add_parser("purge", help="delete run rows older than Retention:RunDays now")
+    purge.set_defaults(handler=_purge)
+
     migrate = commands.add_parser(
         "migrate",
         help="apply migration scripts on Postgres or MariaDB (refused on MSSQL); needs "
@@ -68,6 +82,61 @@ def _serve(arguments: argparse.Namespace) -> int:
         access_log=False,  # the request envelope writes the request line, without query strings
         server_header=False,
     )
+    return EXIT_OK
+
+
+def _run_agent(arguments: argparse.Namespace) -> int:
+    """Run an agent with no signed-in user: tenant context from ``ServiceIdentity``, user
+    ``AICALLPIPE``, the service name in ``updated_at``. Calls no NovaDhruv API."""
+    services = build_services(arguments.settings)
+    try:
+        return asyncio.run(_run_diagnostics(services))
+    finally:
+        services.purger.wait(timeout_seconds=300)  # let a started purge finish before exiting
+
+
+async def _run_diagnostics(services: Services) -> int:
+    identity = services.settings.service_identity
+    correlation_id = new_correlation_id()
+    CORRELATION_ID.set(correlation_id)
+    context = RunContext(
+        tenant_id=identity.tenant_id,
+        company_code=identity.company_code,
+        branch_code=identity.branch_code,
+        acting_user=JOB_USER_CODE,
+        caller_code="job",
+        correlation_id=correlation_id,
+        origin=SERVICE_NAME,
+        gateway=services.gateway,
+    )
+    try:
+        output = await diagnostics.run(diagnostics.DiagnosticsInput(), context)
+    except ModelCallError as error:
+        print(f"{error.title}: {error.detail}", file=sys.stderr)
+        print(f"failure_class_code: {error.failure_class}", file=sys.stderr)
+        print(f"correlation_id: {correlation_id}", file=sys.stderr)
+        return EXIT_FAILED
+    finally:
+        await services.close()
+    print(f"model_name: {output.model_name}")
+    print(f"duration_ms: {output.duration_ms}")
+    print(f"input_token_count: {output.input_token_count}")
+    print(f"output_token_count: {output.output_token_count}")
+    print(f"model_cost_amount: {output.model_cost_amount} {output.model_cost_currency_code}")
+    print(f"correlation_id: {correlation_id}")
+    return EXIT_OK
+
+
+def _purge(arguments: argparse.Namespace) -> int:
+    services = build_services(arguments.settings)
+    try:
+        deleted = services.purger.run_now()
+    except Exception as error:  # noqa: BLE001 - report any driver failure plainly, then exit 1
+        print(f"Purge failed: {type(error).__name__}: {error}", file=sys.stderr)
+        return EXIT_FAILED
+    finally:
+        asyncio.run(services.close())
+    print(f"rows deleted: {deleted}")
     return EXIT_OK
 
 

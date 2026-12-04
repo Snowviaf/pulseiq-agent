@@ -117,6 +117,9 @@ class ModelGateway:
         with self._tracer.start_as_current_span(
             f"{attr.GEN_AI_OPERATION_CHAT} {self._settings.name}",
             kind=SpanKind.CLIENT,
+            # An exception's stack trace would carry the provider error, which can quote the
+            # reply. The error type is recorded as an attribute instead.
+            record_exception=False,
             attributes={
                 attr.GEN_AI_OPERATION_NAME: attr.GEN_AI_OPERATION_CHAT,
                 attr.GEN_AI_PROVIDER_NAME: self._settings.provider,

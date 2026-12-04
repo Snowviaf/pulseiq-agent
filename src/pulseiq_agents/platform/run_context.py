@@ -14,6 +14,9 @@ from pulseiq_agents.platform.db.interface import CallerCode
 
 Effort = Literal["low", "medium", "high"]
 
+JOB_USER_CODE = "AICALLPIPE"
+"""Written in ``created_by`` and ``updated_by`` by scheduled programs (no signed-in user)."""
+
 
 @dataclass(frozen=True)
 class ModelCall:

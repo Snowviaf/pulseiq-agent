@@ -1,0 +1,24 @@
+{
+    "made_by":  "Windows PowerShell 5.1.26100.9818 on .NET Framework .NET Framework 4.8.10008.0, repeating cipher.cs EncryptWithKey (Aes.Create, SHA-256 key, random IV first, StreamWriter default encoding)",
+    "key_text":  "throwaway-test-key-pulseiq-agents-2026",
+    "samples":  [
+                    {
+                        "plain_text":  "Server=db.test;Database=nova_pulseiq;Uid=pulseiq_agents;Pwd=not-a-real-password",
+                        "encrypted":  "1N+j+0sB9e9s7upwLoNtMl/ncQDCrNMFogBFpHqxRTp0/ceJEH6A8+2xrQiJmLa6xHnrlukAVdWpV8btb0ZiuRslBUWVa6d44mVHlEyaVzChkwJ4MZBlxvk/6uf95+47",
+                        "mode":  "CBC",
+                        "padding":  "PKCS7"
+                    },
+                    {
+                        "plain_text":  "Ærø £ ü sample xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                        "encrypted":  "hOMbitK5QCtOeiMmDWd04r4A00Hv4WuK72ptoTLwi7R4Y4HKNEc8YccXKfYPcLA/J2a7v0b+a0vDjEg+iTdeTUcN8kcs9gcuPAoCXnPlgcgbQwWUP1G/RlbUNxPz0bmBjzZpHxRlRJCEXptQkDuCzg==",
+                        "mode":  "CBC",
+                        "padding":  "PKCS7"
+                    },
+                    {
+                        "plain_text":  "a",
+                        "encrypted":  "3tV+En8IJ7wyikfYUf9qgBWSYNUlEY+VzU+RgpwSTuM=",
+                        "mode":  "CBC",
+                        "padding":  "PKCS7"
+                    }
+                ]
+}

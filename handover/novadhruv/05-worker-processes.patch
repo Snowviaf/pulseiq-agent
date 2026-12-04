@@ -1,0 +1,37 @@
+diff --git a/docs/core/worker-processes.md b/docs/core/worker-processes.md
+index 0541f62..56aa92c 100644
+--- a/docs/core/worker-processes.md
++++ b/docs/core/worker-processes.md
+@@ -58,6 +58,7 @@ method if repeating it.
+ | Nova.OpsGroups.Api | `TourSyncWorker` ✅*standard* | `TourDefinitionSync` (root-level) | `Enabled` (bool, default **false**) | `PollingIntervalSeconds` (900) | ✅ `Schedule` — safe to window | Yes, every tick |
+ | Nova.WhatsApp.Api | `WebhookLogPurgeService` ✅*standard* | `WebhookLogPurgeWorker` — **moved to `opsettings.json`** | `Enabled` (bool); `RetentionDays <= 0` also skips | `PollingIntervalSeconds` (86400) | ✅ `Schedule` — safe to window | Yes, every tick — **was restart-only, now fixed** |
+ | Nova.Shell.Api / Nova.ToDo.Api | `OutboxRelayWorker` (shared) ✅*standard* | `OutboxRelay` | `Enabled` (bool) — **and** only registered if `redisEnabled` | `PollingIntervalSeconds` (5) | ✅ `Schedule` — but **do not window it** | Yes, every tick |
++| pulseiq-agents (Python) | `RetentionPurger` — **not a scheduled worker, no timer** (expert-agreed trigger, Stage 0 reply §7) | `Retention` (`appsettings.json`) | `Retention:RunDays` ≤ 0 = nothing purged, logged | N/A — runs once at start-up, then after a run row is written if none started in the last 24 h in that process; also `pulseiq-agents purge` | ❌ none (no timer to window) | No — restart |
+ | *every service* | `OpsSettingsWatcher` (platform plumbing) | watches all of `opsettings.json` | N/A | reacts to file change | N/A | is the hot-reload mechanism |
+ | *every service* | `LogLevelSynchroniser` (platform plumbing) | `Logging.Windows[]` | N/A | reacts to file change | ⏰ time-of-day only (UTC), no weekday | is the hot-reload mechanism |
+ 
+@@ -655,6 +656,24 @@ are the only things bounding that table's growth.
+ 
+ ---
+ 
++### pulseiq-agents (Python service, not .NET)
++
++#### `RetentionPurger` — a fire-and-forget runner, **not** on the .NET standard (expert-agreed, 4 Dec 2026)
++`src/pulseiq_agents/platform/purge.py` in the `pulseiq-agents` repository. Deletes `nova_pulseiq` rows of
++`pulseiq_agents_run` (one row per AI model call) older than `Retention:RunDays` (default 400), so the table
++stays bounded on SQL Express, whose 10 GB cap it shares with Nova.PulseIQ.Api.
++
++- **No timer and no polling.** A purge starts once at service start-up (after the database check), then after a
++  run row is written if this process has not started one in the last 24 hours, and when DevOps run
++  `pulseiq-agents purge`. An idle service purges nothing and adds nothing.
++- Runs on its own thread, in batches of `Retention:PurgeBatchSize` (default 1000), one short transaction each,
++  until a batch deletes nothing. A failure is logged and retried next time; never fatal.
++- `Retention:RunDays` ≤ 0 = nothing purged (logged), the same rule as the WhatsApp and Teams purges.
++- Two purges at once (the service and a command-line job) are harmless.
++- Settings are read at start-up only (no hot reload); change them and restart the service.
++
++---
++
+ ## 5. Shared `OutboxRelayWorker` — who actually registers it
+ 
+ `src/shared/Nova.Shared.Web/Messaging/OutboxRelayWorker.cs` relays pending `nova_outbox` rows to

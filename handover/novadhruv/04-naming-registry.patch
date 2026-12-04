@@ -1,0 +1,30 @@
+diff --git a/dev-tools/naming-registry.sql b/dev-tools/naming-registry.sql
+index d82bae1..f545f02 100644
+--- a/dev-tools/naming-registry.sql
++++ b/dev-tools/naming-registry.sql
+@@ -2584,3 +2584,25 @@ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
+     (1196, 'cost_per_person',      'transfer_rate_cache: TransferContractRatePerPax.NetRate (decimal(18,2)) — the per-person price component. Set ONLY on P rows; NULL, never 0, on E rows (A14). Multiplied by pax count at READ before summing (A13)'),
+     (1197, 'link_set_hash',        'transfer_cache: hash of this trans_code''s whole transfer_link_cache row set, so an unchanged inheritance-link set skips its own merge with no DB read — sibling of contract_set_hash/rate_set_hash'),
+     (1198, 'transfer_code_link_to', 'transfer_link_cache PARENT (int) — TransferContractLink.TransferCodeLinkTo, the DISPLAYED/inheriting transfer. Its key is transfer_code (the owner inherited from); unique (tenant_id, company_code, transfer_code_link_to, transfer_code)');
++
++-- ── pulseiq-agents (PulseIQ Platform M1-S0, 4 Dec 2026) ───────────────────────────────
++-- One new table in the PulseIQ store (nova_pulseiq), owned by the Python service pulseiq-agents,
++-- and the column names it adds. Names agreed by the pulseiq-platform expert (reply to Stage 0, Q20).
++-- ai_agent_code, not agent_code: agent_code (registered) is the travel agent on a booking.
++-- Ids are the next free ones on 4 Dec 2026 (table 241, column 1198); renumber if taken meanwhile.
++-- The migration journal migration_journal_pulseiq_agents is not registered, as no service journal is.
++
++INSERT INTO nova_db_table (id, canonical_name, short_alias, legacy_name, description, scope) VALUES
++    (242, 'pulseiq_agents_run', 'pqar', NULL, '[nova_pulseiq] pulseiq-agents run register: one row per AI model call made through the model gateway (agent, versions, model, caller, outcome, tokens, cost, correlation id). Never holds prompt text or a model reply. Purged after Retention:RunDays (default 400)', 'tenant_tiered');
++
++INSERT INTO nova_db_column (id, canonical_name, description) VALUES
++    (1199, 'ai_agent_code',            'Code of an AI agent in the pulseiq-agents framework (e.g. diagnostics, call_summary). Lower case, unique, varchar(50). NOT agent_code, which is the travel agent on a booking'),
++    (1200, 'ai_agent_version',         'Code version of the AI agent that made a run (e.g. 1.0.0), varchar(20). Changes when the agent''s logic changes'),
++    (1201, 'prompt_version',           'Version of the prompt files an AI agent used for a run (e.g. v1), varchar(20). A prompt change is a new version folder'),
++    (1202, 'model_name',               'Name of the AI model called (e.g. claude-opus-5-5), as configured per installation, varchar(100)'),
++    (1203, 'caller_code',              'Who started an AI agent run: api (a signed-in user through the API) or job (a scheduled program, user AICALLPIPE), varchar(10)'),
++    (1204, 'failure_class_code',       'Why an AI model call failed: llm_provider, credential, limit or logic; NULL when it succeeded, varchar(20)'),
++    (1205, 'input_token_count',        'Tokens sent to the AI model in one call, as the provider reports them (cached tokens included), int'),
++    (1206, 'output_token_count',       'Tokens the AI model produced in one call, as the provider reports them, int'),
++    (1207, 'model_cost_amount',        'Cost of one AI model call, from token counts and the prices in configuration, decimal(18,6). Always with model_cost_currency_code'),
++    (1208, 'model_cost_currency_code', 'ISO 4217 currency of model_cost_amount (USD), varchar(3)');

@@ -110,3 +110,12 @@ def test_https_port_is_refused_until_https_is_built(tmp_path: Path) -> None:
 def test_missing_file_refuses_to_start(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError, match="not found"):
         load_settings(tmp_path / "appsettings.json", {})
+
+
+def test_the_shipped_settings_template_loads() -> None:
+    template = Path(__file__).parent.parent / "appsettings.template.json"
+
+    settings = load_settings(template, {})
+
+    assert settings.server.http_port == 5120
+    assert settings.open_telemetry.otlp_endpoint == ""

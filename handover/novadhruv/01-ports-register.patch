@@ -1,0 +1,20 @@
+diff --git a/docs/core/service-ports-and-internal-urls.md b/docs/core/service-ports-and-internal-urls.md
+index 696e6e8..511f293 100644
+--- a/docs/core/service-ports-and-internal-urls.md
++++ b/docs/core/service-ports-and-internal-urls.md
+@@ -45,6 +45,7 @@ at a TLS listener on live and at nothing at all on staging.
+ | Nova.Integrations.Api | 17 | 5117 | 5117 / 6117 | 5217 / 6217 |
+ | Nova.Gmail.Api | 18 | 5118 | 5118 / 6118 | 5218 / 6218 |
+ | Nova.MyDhruv.Api | 19 | 5119 | 5119 / 6119 | 5219 / 6219 |
++| pulseiq-agents (Python, FastAPI) | 20 | 5120 | 5120 / 6120 | 5220 / 6220 |
+ 
+ The `Service Reference` tables in `docs/deployment-guide.md` and
+ `deploy/novadhruv-deploy/deployment-guide.md` copy this one (refreshed 28 Oct 2026). This table is
+@@ -98,6 +99,7 @@ box where both services run, so the HTTP column (`61xx` live, `62xx` staging) is
+ | Nova.Comms.Api | Gmail — correspondence source; registered only when set (G24) | `Gmail:InternalBaseUrl` | *(unset — `http://localhost:5118` locally)* |
+ | Nova.Gmail.Api | MsGraph — Teams/email alert relay only; registered only when set and a notify sink is enabled (G34) | `MsGraph:InternalBaseUrl` | *(unset)* |
+ | Nova.PulseIQ.Api | ToDo — proxy, forwards the caller's JWT | `TodoApi:BaseUrl` | `http://localhost:5101` |
++| pulseiq-agents | CommonUX — signing keys from `/.well-known/jwks.json` (cached; refetched on an unknown `kid` or after 24 h, at most once a minute) | `CommonUxService:BaseUrl` (env `CommonUxService__BaseUrl`) | *(no default: required)* — `http://localhost:5102` in `appsettings.template.json` |
+ 
+ **Adding a hop?** Bind a settings class with a `SectionName` and a `BaseUrl`, put the section in
+ `appsettings.json` **and** `appsettings.template.json` with the dev default, and add a row here. A

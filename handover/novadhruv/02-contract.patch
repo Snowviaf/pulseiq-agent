@@ -1,0 +1,340 @@
+diff --git b/openapi/openapi-pulseiq-agents.yaml b/openapi/openapi-pulseiq-agents.yaml
+new file mode 100644
+index 0000000..d7f9b8a
+--- /dev/null
++++ b/openapi/openapi-pulseiq-agents.yaml
+@@ -0,0 +1,334 @@
++openapi: 3.1.0
++
++# ─────────────────────────────────────────────────────────────────────────────
++# pulseiq-agents: the AI framework service for Dhruv and NovaDhruv (Python).
++#
++# Standard:   docs/core/nova-openapi-contract-standard.md (novadhruv repository)
++# Wire rules: docs/lovable-docs/lovable-api-verification.md
++# Sprint:     expert/pulseiq-platform/docs/delivery/M1-S0.md
++#
++# Published beside the .NET contracts as openapi/openapi-pulseiq-agents.yaml, so the
++# _shared/ references resolve there. The source of truth is this file in the
++# pulseiq-agents repository; it changes in the same commit as any route.
++# ─────────────────────────────────────────────────────────────────────────────
++
++info:
++  title: pulseiq-agents
++  version: 0.1.0
++  description: >-
++    The AI framework service. Every AI feature of Dhruv and NovaDhruv is brought into it in
++    planned phases. M1-S0 has no screen: it carries the health checks and one reference
++    agent, `diagnostics`, which proves the path from a caller through the model gateway to
++    the model and the run register.
++
++
++    **Sign-in.** Every `/api/v1` operation needs the NovaDhruv bearer token issued by
++    Nova.CommonUX.Api on the same installation (RS256 only). The tenant and the user are
++    always taken from the token; `tenant_id` and `user_id` in the body must match it or the
++    call is 403.
++
++
++    **AI calls.** Each model call is recorded in the run register (`pulseiq_agents_run`),
++    never with prompt text or the reply. A call is refused before the model is called when
++    the installation's daily cost limit is reached (429).
++
++servers:
++  - url: http://localhost:5120
++    description: Local development (HTTP)
++  - url: http://localhost:6220
++    description: Staging box, HTTP on loopback (S0 is tested on HTTP)
++  - url: http://localhost:6120
++    description: Live box, HTTP on loopback
++
++security:
++  - bearerAuth: []     # document-level default; the health checks override with []
++
++tags:
++  - name: health
++    description: Unversioned health checks. No token.
++  - name: diagnostics
++    description: The diagnostics reference agent.
++
++paths:
++  /health:
++    get:
++      operationId: pulseiqAgentsHealth
++      tags: [health]
++      summary: Check the service is running.
++      description: Liveness only. Unversioned and anonymous, as on every Nova service.
++      security: []
++      responses:
++        '200':
++          description: The service is running.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/HealthResponse'
++              example:
++                status: Healthy
++
++  /health/db:
++    get:
++      operationId: pulseiqAgentsHealthDb
++      tags: [health]
++      summary: Check the PulseIQ store is reachable.
++      description: >-
++        Opens a connection to the `nova_pulseiq` store and runs `SELECT 1`. Anonymous. A
++        second GET beside `/health`, as other Nova contracts carry (expert reply Q24). The
++        driver's error message is never returned; it is in the service log under the
++        correlation id.
++      security: []
++      responses:
++        '200':
++          description: The database answered.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/DatabaseHealthResponse'
++              example:
++                database: nova_pulseiq
++                db_type: MsSql
++                status: healthy
++                reachable: true
++                latency_ms: 4
++        '503':
++          description: >-
++            The database did not answer. Problem Details, with `database`, `db_type`,
++            `reachable` and `latency_ms` as extension members, as the Nova.Gmail.Api contract
++            does (`status` is Problem Details' own, 503).
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/problem+json:
++              schema:
++                allOf:
++                  - $ref: '_shared/nova-common.yaml#/components/schemas/ProblemDetails'
++                  - type: object
++                    properties:
++                      database: { type: string }
++                      db_type: { type: string, enum: [MsSql, Postgres, MariaDb] }
++                      reachable: { type: boolean }
++                      latency_ms: { type: integer }
++              example:
++                type: urn:nova:pulseiq-agents:database-unreachable
++                title: nova_pulseiq did not answer
++                status: 503
++                detail: The service is temporarily unavailable. Please try again shortly.
++                correlation_id: 0193e0a6-7b5c-7d2e-9f1a-2b3c4d5e6f70
++                database: nova_pulseiq
++                db_type: MsSql
++                reachable: false
++                latency_ms: 10012
++
++  /api/v1/diagnostics/model-check:
++    post:
++      operationId: pulseiqAgentsModelCheck
++      tags: [diagnostics]
++      summary: Check the AI model can be reached, and what one call costs.
++      description: >-
++        Runs the `diagnostics` agent as the signed-in user: one fixed, harmless prompt to the
++        installation's configured model. Returns the model, the time the call took, the
++        tokens in and out, and the cost. Never returns or stores the model's reply.
++
++
++        The call is one row in the run register: the token's user and tenant, the body's
++        company and branch, agent `diagnostics` with its agent and prompt versions, the
++        model, caller `api`, tokens, cost, and this request's correlation id. `updated_at`
++        holds the body's `ip_address`, or the service name when it is null.
++
++
++        POST because every Nova operation with a body is a POST; the body carries only the
++        RequestContext.
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              allOf:
++                - $ref: '_shared/nova-common.yaml#/components/schemas/RequestContext'
++                - $ref: '#/components/schemas/ModelCheckRequest'
++              unevaluatedProperties: false
++            example:
++              tenant_id: STUK
++              company_code: STUK
++              branch_code: UK
++              user_id: RJHA
++              browser_locale: en-GB
++              browser_timezone: Europe/London
++              ip_address: 203.0.113.42
++      responses:
++        '200':
++          description: The model answered.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/ModelCheckResponse'
++              example:
++                model_name: claude-opus-5-5
++                duration_ms: 812
++                input_token_count: 21
++                output_token_count: 3
++                model_cost_amount: 0.000144
++                model_cost_currency_code: USD
++        '400':
++          $ref: '_shared/nova-common.yaml#/components/responses/BadRequest'
++        '401':
++          $ref: '_shared/nova-common.yaml#/components/responses/Unauthorized'
++        '403':
++          $ref: '_shared/nova-common.yaml#/components/responses/Forbidden'
++        '429':
++          $ref: '#/components/responses/DailyLimitReached'
++        '500':
++          $ref: '_shared/nova-common.yaml#/components/responses/ServerError'
++        '502':
++          $ref: '#/components/responses/ModelFailed'
++        '503':
++          $ref: '#/components/responses/ModelKeyRejected'
++
++components:
++  schemas:
++    HealthResponse:
++      type: object
++      required: [status]
++      properties:
++        status:
++          type: string
++          description: '`Healthy` when the process is up.'
++
++    DatabaseHealthResponse:
++      type: object
++      required: [database, db_type, status, reachable, latency_ms]
++      properties:
++        database:
++          type: string
++          description: Always `nova_pulseiq`.
++        db_type:
++          type: string
++          enum: [MsSql, Postgres, MariaDb]
++        status:
++          type: string
++          enum: [healthy]
++        reachable:
++          type: boolean
++        latency_ms:
++          type: integer
++          description: Time taken to connect and run `SELECT 1`, in milliseconds.
++
++    ModelCheckRequest:
++      type: object
++      description: >-
++        The model check has no fields of its own: the body is the seven RequestContext
++        fields only.
++      properties: {}
++
++    ModelCheckResponse:
++      type: object
++      required:
++        - model_name
++        - duration_ms
++        - input_token_count
++        - output_token_count
++        - model_cost_amount
++        - model_cost_currency_code
++      properties:
++        model_name:
++          type: string
++          description: The model that was called.
++        duration_ms:
++          type: integer
++          description: How long the model call took, in milliseconds.
++        input_token_count:
++          type: integer
++        output_token_count:
++          type: integer
++        model_cost_amount:
++          type: number
++          description: Cost of the call in US dollars, to six decimal places.
++        model_cost_currency_code:
++          type: string
++          description: ISO 4217 code of the cost. Always `USD`.
++
++  responses:
++    DailyLimitReached:
++      description: >-
++        The installation's daily AI cost limit is reached, so no model call was made. `type`
++        is `urn:nova:pulseiq-agents:daily-limit-reached`. `Retry-After` is the number of
++        seconds until the tenant's next day begins. Not a rate limit: retrying sooner is
++        refused the same way.
++      headers:
++        X-Correlation-ID:
++          $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++        Retry-After:
++          description: Seconds until the tenant's next day begins.
++          required: true
++          schema:
++            type: integer
++      content:
++        application/problem+json:
++          schema:
++            $ref: '_shared/nova-common.yaml#/components/schemas/ProblemDetails'
++          example:
++            type: urn:nova:pulseiq-agents:daily-limit-reached
++            title: Daily AI limit reached
++            status: 429
++            detail: >-
++              The daily AI cost limit for this installation has been reached, so no AI call
++              was made. Try again tomorrow, or ask your administrator to raise the limit.
++            correlation_id: 0193e0a6-7b5c-7d2e-9f1a-2b3c4d5e6f70
++
++    ModelFailed:
++      description: >-
++        The model call failed. `type` says which way:
++        `urn:nova:pulseiq-agents:model-unavailable` (the provider could not be reached,
++        failed, or did not answer in time; worth retrying shortly) or
++        `urn:nova:pulseiq-agents:model-reply-unusable` (the model refused, was cut off, or
++        sent an empty reply). The provider's own message is never returned.
++      headers:
++        X-Correlation-ID:
++          $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++      content:
++        application/problem+json:
++          schema:
++            $ref: '_shared/nova-common.yaml#/components/schemas/ProblemDetails'
++          example:
++            type: urn:nova:pulseiq-agents:model-unavailable
++            title: AI model unavailable
++            status: 502
++            detail: >-
++              The AI model could not be reached or did not answer in time. Please try again
++              shortly.
++            correlation_id: 0193e0a6-7b5c-7d2e-9f1a-2b3c4d5e6f70
++
++    ModelKeyRejected:
++      description: >-
++        The AI provider rejected this installation's model key. `type` is
++        `urn:nova:pulseiq-agents:model-key-rejected`. An administrator must fix the key.
++      headers:
++        X-Correlation-ID:
++          $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++      content:
++        application/problem+json:
++          schema:
++            $ref: '_shared/nova-common.yaml#/components/schemas/ProblemDetails'
++          example:
++            type: urn:nova:pulseiq-agents:model-key-rejected
++            title: AI model key rejected
++            status: 503
++            detail: >-
++              The AI provider rejected this installation's model key. Ask your administrator
++              to check the model key.
++            correlation_id: 0193e0a6-7b5c-7d2e-9f1a-2b3c4d5e6f70
++
++  securitySchemes:
++    bearerAuth:
++      $ref: '_shared/nova-common.yaml#/components/securitySchemes/bearerAuth'

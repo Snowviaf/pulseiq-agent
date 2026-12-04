@@ -106,3 +106,26 @@ def test_no_prompt_or_reply_in_logs_or_traces(
         assert secret not in logs
         assert secret not in spans
     assert "Bearer" not in logs
+
+
+def test_an_unexpected_error_is_logged_by_type_and_place_never_its_message(
+    settings: Settings, captured_logs: io.StringIO
+) -> None:
+    """An unexpected exception (not a PydanticAI error) can quote its input, as a validation error
+    does. The log line must carry the type and where it was raised, never the message."""
+    model = ScriptedModel(error=ValueError(f"bad value: {REPLY_TEXT}"))
+    services = make_services(settings, model=model)
+
+    with TestClient(create_app(services)) as client:
+        response = client.post(
+            "/api/v1/diagnostics/model-check",
+            json=BODY,
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+
+    assert response.status_code == 502
+    logs = captured_logs.getvalue()
+    assert "Model call failed unexpectedly" in logs  # the unexpected-error path was taken
+    assert '"error_type": "builtins.ValueError"' in logs
+    assert "models.py" in logs  # where it was raised: tests/models.py, ScriptedModel.respond
+    assert REPLY_TEXT not in logs

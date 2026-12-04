@@ -1,7 +1,16 @@
 diff --git a/dev-tools/naming-registry.sql b/dev-tools/naming-registry.sql
-index d82bae1..f545f02 100644
+index d82bae1..17c2891 100644
 --- a/dev-tools/naming-registry.sql
 +++ b/dev-tools/naming-registry.sql
+@@ -480,7 +480,7 @@ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
+    (246, 'http_status',                  'HTTP status code returned for a logged inbound BRCM request'),
+    (247, 'message_count',                'Count of ariMessages processed within a logged inbound BRCM /ari request. Nullable — not applicable to ping/combinations'),
+    (248, 'error_count',                  'How many errors one logged operation recorded. BRCM: ariMessages that returned type=error within an inbound /ari request (nullable). nova_cache.cache_build_run: how many trans_codes failed in a run, which is also what makes run_status partial rather than completed (NOT NULL, defaults 0)'),
+-   (249, 'duration_ms',                  'Server-side processing time in milliseconds for a logged inbound BRCM request — tracked against the 30-second ARI response budget'),
++   (249, 'duration_ms',                  'Elapsed time in milliseconds, int. First registered for a logged inbound BRCM request (server-side processing, tracked against the 30-second ARI response budget); also how long one AI model call took in pulseiq_agents_run (widened 4 Dec 2026, pulseiq-agents M1-S0)'),
+    (250, 'request_body',                 'Raw inbound request body for a logged BRCM request. Captured only when the Brcm:LogPayloads opsettings toggle is enabled'),
+    (251, 'response_body',                'Raw outbound response body for a logged BRCM request. Captured only when the Brcm:LogPayloads opsettings toggle is enabled'),
+    (252, 'received_on',                  'UTC timestamp when an inbound BRCM request was received — audit column on the append-only brcm_message_log'),
 @@ -2584,3 +2584,25 @@ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
      (1196, 'cost_per_person',      'transfer_rate_cache: TransferContractRatePerPax.NetRate (decimal(18,2)) — the per-person price component. Set ONLY on P rows; NULL, never 0, on E rows (A14). Multiplied by pax count at READ before summing (A13)'),
      (1197, 'link_set_hash',        'transfer_cache: hash of this trans_code''s whole transfer_link_cache row set, so an unchanged inheritance-link set skips its own merge with no DB read — sibling of contract_set_hash/rate_set_hash'),

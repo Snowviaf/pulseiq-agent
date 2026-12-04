@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import traceback
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
@@ -258,11 +259,25 @@ class ModelGateway:
 
     @staticmethod
     def _log_cause(error: Exception) -> None:
+        """Log a failure by type, and for an unexpected one also where it was raised.
+
+        Never the message or a traceback: the message of a provider error can quote the reply,
+        and an unexpected error's can quote its input (a validation error prints the value).
+        """
         if isinstance(error, (AgentRunError, UserError, TimeoutError)):
-            # Type only: the message of a provider error can quote the model's reply.
             _log.warning("Model call failed", extra={"error_type": type(error).__name__})
-        else:
-            _log.error("Model call failed unexpectedly", exc_info=error)
+            return
+        frames = traceback.extract_tb(error.__traceback__)
+        where = frames[-1] if frames else None
+        _log.error(
+            "Model call failed unexpectedly",
+            extra={
+                "error_type": f"{type(error).__module__}.{type(error).__qualname__}",
+                "raised_in_file": where.filename if where else None,
+                "raised_at_line": where.lineno if where else None,
+                "raised_in_function": where.name if where else None,
+            },
+        )
 
     def _record(
         self,

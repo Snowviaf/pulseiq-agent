@@ -1,0 +1,142 @@
+"""The service's one small exception hierarchy.
+
+Two families:
+
+* :class:`StartupError` and its children stop the service (or a command) before it serves anything.
+* :class:`ProblemError` and its children are answered to a caller as RFC 9457 Problem Details. Each
+  carries a fixed status, ``type``, ``title`` and ``detail``. They never carry a provider's or a
+  library's own message: that goes to the log under the correlation id instead.
+
+The mapping to an HTTP response is done once, in ``pulseiq_agents.api.problems``.
+"""
+
+from __future__ import annotations
+
+from typing import ClassVar, Literal
+
+FailureClass = Literal["llm_provider", "credential", "limit", "logic"]
+"""How a failed model call is classified, in the run register and in logs."""
+
+_TYPE_PREFIX = "urn:nova:pulseiq-agents:"
+
+
+class PulseIqError(Exception):
+    """Base of every exception this service raises on purpose."""
+
+
+# --- Start-up -----------------------------------------------------------------------------------
+
+
+class StartupError(PulseIqError):
+    """The service or a command cannot start. The message says what to fix."""
+
+
+class ConfigurationError(StartupError):
+    """The settings file or environment is missing a value or holds a wrong one."""
+
+
+class SecretDecryptionError(StartupError):
+    """An encrypted setting could not be decrypted with ``ENCRYPTION_KEY``."""
+
+
+class DatabaseStartupError(StartupError):
+    """The database could not be reached, or an expected migration script is missing."""
+
+
+# --- Answered to a caller as Problem Details ----------------------------------------------------
+
+
+class ProblemError(PulseIqError):
+    """An error answered as Problem Details. Subclasses fix every field."""
+
+    status: ClassVar[int] = 500
+    type_uri: ClassVar[str] = "about:blank"
+    title: ClassVar[str] = "Internal Server Error"
+    detail: ClassVar[str] = "An unexpected error occurred."
+
+    def __init__(self, log_message: str = "") -> None:
+        """``log_message`` is for the log only; it is never sent to the caller."""
+        super().__init__(log_message or self.title)
+        self.log_message = log_message or self.title
+
+
+class NotSignedInError(ProblemError):
+    """No token, or a token that fails any check. Never says which check failed."""
+
+    status = 401
+    title = "Unauthorized"
+    detail = "Sign-in required."
+
+
+class SignInTooOldError(ProblemError):
+    """The token expires too soon to start long work (the token-lifetime helper)."""
+
+    status = 401
+    type_uri = _TYPE_PREFIX + "sign-in-too-old"
+    title = "Sign-in expires too soon"
+    detail = "Your sign-in expires too soon to start this work. Sign in again, then retry."
+
+
+class ForbiddenError(ProblemError):
+    """Signed in, but the request's tenant or user is not the token's."""
+
+    status = 403
+    title = "Forbidden"
+    detail = "You don't have access to this."
+
+
+class ModelCallError(ProblemError):
+    """A model call through the gateway failed. ``failure_class`` is written to the run register."""
+
+    failure_class: ClassVar[FailureClass] = "logic"
+
+
+class DailyLimitReachedError(ModelCallError):
+    """The installation's daily cost limit is reached. No model call was made."""
+
+    failure_class = "limit"
+    status = 429
+    type_uri = _TYPE_PREFIX + "daily-limit-reached"
+    title = "Daily AI limit reached"
+    detail = (
+        "The daily AI cost limit for this installation has been reached, so no AI call was made. "
+        "Try again tomorrow, or ask your administrator to raise the limit."
+    )
+
+
+class ModelKeyRejectedError(ModelCallError):
+    """The provider rejected the installation's model key."""
+
+    failure_class = "credential"
+    status = 503
+    type_uri = _TYPE_PREFIX + "model-key-rejected"
+    title = "AI model key rejected"
+    detail = (
+        "The AI provider rejected this installation's model key. "
+        "Ask your administrator to check the model key."
+    )
+
+
+class ModelUnavailableError(ModelCallError):
+    """The provider could not be reached, failed, or did not answer in time."""
+
+    failure_class = "llm_provider"
+    status = 502
+    type_uri = _TYPE_PREFIX + "model-unavailable"
+    title = "AI model unavailable"
+    detail = (
+        "The AI model could not be reached or did not answer in time. Please try again shortly."
+    )
+
+
+class ModelReplyUnusableError(ModelCallError):
+    """The model refused, was cut off, or sent a reply that cannot be used."""
+
+    failure_class = "logic"
+    status = 502
+    type_uri = _TYPE_PREFIX + "model-reply-unusable"
+    title = "AI model reply unusable"
+    detail = (
+        "The AI model's reply could not be used. Please try again; "
+        "if it keeps happening, tell your administrator."
+    )

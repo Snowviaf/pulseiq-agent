@@ -1,0 +1,96 @@
+[project]
+name = "pulseiq-agents"
+version = "0.1.0"
+description = "PulseIQ agents: the AI framework service for Dhruv and NovaDhruv."
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "fastapi==0.165.1",
+    "uvicorn==0.55.0",
+    "pydantic==2.14.4",
+    "pydantic-ai-slim[anthropic]==2.78.0",
+    "pyjwt[crypto]==2.15.1",
+    "httpx==0.29.0",
+    "cryptography==51.0.1",
+    "pyodbc==5.5.0",
+    "psycopg[binary]==3.3.9",
+    "pymysql==1.2.4",
+    "opentelemetry-sdk==1.45.3",
+    "opentelemetry-exporter-otlp-proto-http==1.45.3",
+]
+
+[project.scripts]
+pulseiq-agents = "pulseiq_agents.cli.main:main"
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pulseiq_agents"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# Written out in full so the rule set is visible here, not inherited from a default.
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "N",    # pep8-naming
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "A",    # flake8-builtins
+    "C4",   # flake8-comprehensions
+    "DTZ",  # flake8-datetimez: no naive datetimes
+    "T20",  # flake8-print: no print() outside the CLI
+    "SIM",  # flake8-simplify
+    "S",    # flake8-bandit (security)
+    "BLE",  # flake8-blind-except: no bare or blind except
+    "RET",  # flake8-return
+    "PTH",  # flake8-use-pathlib
+    "TRY",  # tryceratops
+    "RUF",  # ruff-specific
+]
+ignore = [
+    "TRY003",  # long messages in exceptions are how we say what went wrong
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108"]  # assert and test secrets are fine in tests
+"src/pulseiq_agents/cli/**" = ["T20"]           # the CLI prints by design
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+mypy_path = "src"
+packages = ["pulseiq_agents"]
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["pyodbc", "pymysql", "pymysql.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+pythonpath = ["."]
+markers = [
+    "db_postgres: needs PULSEIQ_TEST_POSTGRES (a Postgres test database); skipped otherwise",
+    "db_mariadb: needs PULSEIQ_TEST_MARIADB (a MariaDB test database); skipped otherwise",
+    "db_mssql: needs PULSEIQ_TEST_MSSQL (an MSSQL test database); skipped otherwise",
+]

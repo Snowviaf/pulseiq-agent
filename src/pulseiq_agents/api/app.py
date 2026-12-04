@@ -1,0 +1,48 @@
+"""Builds the FastAPI application from services that start-up has already made.
+
+No route reads configuration or makes a connection itself: everything arrives in
+:class:`~pulseiq_agents.platform.services.Services`.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI
+
+from pulseiq_agents import __version__
+from pulseiq_agents.api.cors import NovaCorsMiddleware, OriginPolicy
+from pulseiq_agents.api.envelope import RequestEnvelopeMiddleware
+from pulseiq_agents.api.problems import install_problem_handlers
+from pulseiq_agents.api.routes import health
+from pulseiq_agents.platform.services import Services
+
+
+def create_app(services: Services) -> FastAPI:
+    """The application. ``/docs``, ``/redoc`` and ``/openapi.json`` are switched off: the only
+    GET routes are the health checks, and the contract is the hand-written OpenAPI file."""
+    app = FastAPI(
+        title="pulseiq-agents",
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    app.state.services = services
+    install_problem_handlers(app)
+    app.include_router(health.router)
+
+    # Added last is outermost: the envelope wraps CORS, so a preflight also gets a correlation id.
+    app.add_middleware(
+        NovaCorsMiddleware,
+        policy=OriginPolicy(
+            services.settings.cors.allowed_origins, services.settings.cors.allowed_origin_suffixes
+        ),
+    )
+    app.add_middleware(RequestEnvelopeMiddleware, tracer=services.telemetry.tracer)
+    return app
+
+
+def generated_openapi(app: FastAPI) -> dict[str, Any]:
+    """The OpenAPI document FastAPI builds from the routes, for comparison with the contract."""
+    return app.openapi()

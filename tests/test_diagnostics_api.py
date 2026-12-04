@@ -151,6 +151,7 @@ def test_daily_limit_zero_is_refused_clearly_and_the_service_stays_up(
     assert body["title"] == "Daily AI limit reached"
     assert "no AI call was made" in body["detail"]
     assert body["correlation_id"] == "corr-check-8"
+    assert int(response.headers["Retry-After"]) > 0
     assert model.calls == 0
     assert store.rows == []
     assert health.status_code == 200

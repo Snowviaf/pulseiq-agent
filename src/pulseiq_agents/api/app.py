@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from pulseiq_agents import __version__
 from pulseiq_agents.api.cors import NovaCorsMiddleware, OriginPolicy
 from pulseiq_agents.api.envelope import RequestEnvelopeMiddleware
+from pulseiq_agents.api.openapi import install_openapi
 from pulseiq_agents.api.problems import install_problem_handlers
 from pulseiq_agents.api.routes import diagnostics, health, health_db
 from pulseiq_agents.platform.services import Services
@@ -41,6 +42,7 @@ def create_app(services: Services) -> FastAPI:
     )
     app.state.services = services
     install_problem_handlers(app)
+    install_openapi(app)
     app.include_router(health.router)
     app.include_router(health_db.router)
     app.include_router(diagnostics.router)

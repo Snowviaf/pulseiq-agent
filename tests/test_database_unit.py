@@ -186,5 +186,9 @@ def test_health_db_is_503_when_unreachable_without_the_driver_message(
     response = client.get("/health/db")
 
     assert response.status_code == 503
-    assert response.json()["reachable"] is False
+    assert response.headers["content-type"] == "application/problem+json"
+    body = response.json()
+    assert body["type"] == "urn:nova:pulseiq-agents:database-unreachable"
+    assert (body["status"], body["database"], body["reachable"]) == (503, "nova_pulseiq", False)
+    assert body["correlation_id"]
     assert "database down" not in response.text

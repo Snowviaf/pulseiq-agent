@@ -71,6 +71,8 @@ def problem_response(
     title: str | None = None,
     detail: str | None = None,
     errors: Mapping[str, Sequence[str]] | None = None,
+    headers: Mapping[str, str] | None = None,
+    extensions: Mapping[str, Any] | None = None,
 ) -> JSONResponse:
     """Build a Problem Details response with the correlation id and, if any, the trace id."""
     body: dict[str, Any] = {
@@ -82,10 +84,13 @@ def problem_response(
     if errors is not None:
         body["errors"] = {field: list(messages) for field, messages in errors.items()}
     body["correlation_id"] = CORRELATION_ID.get()
+    body.update(extensions or {})
     trace_id = current_trace_id()
     if trace_id is not None:
         body["trace_id"] = trace_id
-    return JSONResponse(body, status_code=status, media_type=PROBLEM_MEDIA_TYPE)
+    return JSONResponse(
+        body, status_code=status, media_type=PROBLEM_MEDIA_TYPE, headers=dict(headers or {})
+    )
 
 
 def server_error_response() -> JSONResponse:
@@ -110,7 +115,11 @@ async def _handle_problem_error(_request: Request, error: Exception) -> JSONResp
         extra={"problem_type": error.type_uri, "status": error.status},
     )
     return problem_response(
-        error.status, type_uri=error.type_uri, title=error.title, detail=error.detail
+        error.status,
+        type_uri=error.type_uri,
+        title=error.title,
+        detail=error.detail,
+        headers=error.headers,
     )
 
 

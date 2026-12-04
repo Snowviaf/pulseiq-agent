@@ -167,12 +167,13 @@ def test_daily_limit_counts_only_the_tenants_day(settings: Settings) -> None:
     _call(services)
     assert model.calls == 1
 
-    _spent_row(
-        store, services, datetime(2026, 7, 15, 8, 0, tzinfo=UTC), "0.50"
-    )  # today: 1.00 spent
-    with pytest.raises(DailyLimitReachedError):
+    # Today's total is now 1.00, the limit.
+    _spent_row(store, services, datetime(2026, 7, 15, 8, 0, tzinfo=UTC), "0.50")
+    with pytest.raises(DailyLimitReachedError) as caught:
         _call(services)
     assert model.calls == 1
+    # The tenant's next day begins at 23:00 UTC: 14 hours after 09:00 UTC.
+    assert caught.value.headers == {"Retry-After": str(14 * 3600)}
 
 
 # --- failure classes ----------------------------------------------------------------------------

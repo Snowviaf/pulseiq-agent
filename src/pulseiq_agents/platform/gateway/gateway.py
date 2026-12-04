@@ -25,6 +25,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from datetime import timedelta
 from decimal import Decimal
 
 from opentelemetry import trace
@@ -230,8 +231,14 @@ class ModelGateway:
                     "daily_cost_limit_usd": str(self._settings.daily_cost_limit),
                 },
             )
+            # A tenant day is 23 to 25 hours long, so 26 hours after today began is tomorrow.
+            next_day = start_of_tenant_day(
+                day_start + timedelta(hours=26), self._tenant.time_zone_id
+            )
+            retry_after = max(1, int((next_day - self._clock()).total_seconds()))
             raise DailyLimitReachedError(
-                f"daily cost limit reached: spent {spent} of {self._settings.daily_cost_limit}"
+                f"daily cost limit reached: spent {spent} of {self._settings.daily_cost_limit}",
+                headers={"Retry-After": str(retry_after)},
             )
 
     def _request_settings(self, call: ModelCall) -> RequestSettings:

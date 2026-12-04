@@ -54,10 +54,12 @@ class ProblemError(PulseIqError):
     title: ClassVar[str] = "Internal Server Error"
     detail: ClassVar[str] = "An unexpected error occurred."
 
-    def __init__(self, log_message: str = "") -> None:
-        """``log_message`` is for the log only; it is never sent to the caller."""
+    def __init__(self, log_message: str = "", *, headers: dict[str, str] | None = None) -> None:
+        """``log_message`` is for the log only; it is never sent to the caller. ``headers`` are
+        added to the response (for example ``Retry-After``)."""
         super().__init__(log_message or self.title)
         self.log_message = log_message or self.title
+        self.headers = dict(headers or {})
 
 
 class NotSignedInError(ProblemError):

@@ -76,9 +76,11 @@ class NovaCorsMiddleware:
         await self._app(scope, receive, send_with_cors)
 
     async def _answer_preflight(self, origin: str, headers: dict[str, str], send: Send) -> None:
-        response_headers: list[tuple[bytes, bytes]] = [(b"vary", b"Origin")]
-        if self._policy.allows(origin):
-            response_headers.extend(_allow_headers(origin))
+        response_headers: list[tuple[bytes, bytes]] = []
+        if not self._policy.allows(origin):
+            response_headers.append((b"vary", b"Origin"))
+        else:
+            response_headers.extend(_allow_headers(origin))  # includes Vary: Origin, once
             response_headers.append(
                 (
                     b"access-control-allow-methods",

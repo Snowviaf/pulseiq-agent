@@ -95,6 +95,7 @@ def test_preflight_from_an_allowed_origin_is_204_with_cors_headers(client: TestC
     assert response.headers["Access-Control-Allow-Credentials"] == "true"
     assert response.headers["Access-Control-Allow-Headers"] == "content-type,authorization"
     assert response.headers["Access-Control-Max-Age"] == "600"
+    assert response.headers.get_list("vary") == ["Origin"]  # once, not repeated
 
 
 def test_preflight_from_an_exact_configured_origin_is_allowed(client: TestClient) -> None:

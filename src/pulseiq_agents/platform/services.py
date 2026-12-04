@@ -11,6 +11,8 @@ from pulseiq_agents.platform.auth.tokens import TokenValidator
 from pulseiq_agents.platform.clock import Clock
 from pulseiq_agents.platform.config import Settings
 from pulseiq_agents.platform.db.register import RunRegister
+from pulseiq_agents.platform.gateway.gateway import ModelGateway
+from pulseiq_agents.platform.purge import RetentionPurger
 from pulseiq_agents.platform.telemetry import Telemetry
 
 
@@ -25,6 +27,8 @@ class Services:
     jwks: JwksCache
     token_validator: TokenValidator
     run_register: RunRegister
+    purger: RetentionPurger
+    gateway: ModelGateway
 
     async def close(self) -> None:
         """Release connections at shut-down."""

@@ -16,7 +16,9 @@ from pulseiq_agents.platform.clock import utc_now
 from pulseiq_agents.platform.config import SETTINGS_FILE_NAME, load_settings
 from pulseiq_agents.platform.db.register import RunRegister, check_database_at_start_up, open_store
 from pulseiq_agents.platform.errors import DatabaseStartupError
+from pulseiq_agents.platform.gateway.gateway import ModelGateway, build_model
 from pulseiq_agents.platform.logs import configure_logging
+from pulseiq_agents.platform.purge import RetentionPurger
 from pulseiq_agents.platform.secrets import decrypt_secrets
 from pulseiq_agents.platform.services import Services
 from pulseiq_agents.platform.telemetry import build_telemetry
@@ -52,6 +54,17 @@ def build_services(
         "Started: configuration loaded, secrets decrypted, database checked",
         extra={"service_version": __version__, "db_type": settings.database.db_type},
     )
+    register = RunRegister(store, settings.database.db_type)
+    purger = RetentionPurger(register, settings.retention, utc_now)
+    gateway = ModelGateway(
+        settings.model,
+        settings.tenant,
+        build_model(settings.model, secrets.model_api_key),
+        register,
+        purger,
+        telemetry.tracer,
+        utc_now,
+    )
     return Services(
         settings=settings,
         telemetry=telemetry,
@@ -59,5 +72,7 @@ def build_services(
         http_client=http_client,
         jwks=jwks,
         token_validator=TokenValidator(settings.jwt, jwks),
-        run_register=RunRegister(store, settings.database.db_type),
+        run_register=register,
+        purger=purger,
+        gateway=gateway,
     )

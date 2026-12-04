@@ -27,6 +27,7 @@ def create_app(services: Services) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await services.jwks.refresh()  # a failure only warns: CommonUX may start after us
+        services.purger.start_if_due()  # the start-up purge, on its own thread
         yield
         await services.close()
 

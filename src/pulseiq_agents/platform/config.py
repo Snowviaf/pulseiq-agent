@@ -47,7 +47,7 @@ class _Section(BaseModel):
         extra="forbid",
         frozen=True,
         alias_generator=_alias,
-        populate_by_name=False,
+        populate_by_name=True,  # code may also use field names; files use the keys
     )
 
 

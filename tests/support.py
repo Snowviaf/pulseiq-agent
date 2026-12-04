@@ -17,10 +17,13 @@ from pulseiq_agents.platform.auth.jwks import JwksCache
 from pulseiq_agents.platform.auth.tokens import TokenValidator
 from pulseiq_agents.platform.config import Settings
 from pulseiq_agents.platform.db.register import RunRegister
+from pulseiq_agents.platform.gateway.gateway import ModelGateway
+from pulseiq_agents.platform.purge import RetentionPurger
 from pulseiq_agents.platform.services import Services
 from pulseiq_agents.platform.telemetry import Telemetry
 from tests.conftest import TEST_AUDIENCE, TEST_ISSUER
 from tests.fakes import InMemoryRunStore
+from tests.models import ScriptedModel
 
 KID = "nova-2026-09"  # the kid the card expects on STUK staging tokens
 
@@ -103,17 +106,34 @@ def make_services(
     clock: SettableClock | None = None,
     tracer: trace.Tracer | None = None,
     store: InMemoryRunStore | None = None,
+    model: ScriptedModel | None = None,
 ) -> Services:
     common_ux = common_ux or FakeCommonUx()
     clock = clock or SettableClock()
+    tracer = tracer or trace.NoOpTracer()
     http_client = common_ux.client()
     jwks = JwksCache(settings.common_ux_service.base_url, http_client, clock)
+    register = RunRegister(
+        store if store is not None else InMemoryRunStore(), settings.database.db_type
+    )
+    purger = RetentionPurger(register, settings.retention, clock)
+    gateway = ModelGateway(
+        settings.model,
+        settings.tenant,
+        (model or ScriptedModel()).model(),
+        register,
+        purger,
+        tracer,
+        clock,
+    )
     return Services(
         settings=settings,
-        telemetry=Telemetry(tracer or trace.NoOpTracer(), lambda: None),
+        telemetry=Telemetry(tracer, lambda: None),
         clock=clock,
         http_client=http_client,
         jwks=jwks,
         token_validator=TokenValidator(settings.jwt, jwks),
-        run_register=RunRegister(store or InMemoryRunStore(), settings.database.db_type),
+        run_register=register,
+        purger=purger,
+        gateway=gateway,
     )

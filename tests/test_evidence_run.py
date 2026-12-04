@@ -36,7 +36,7 @@ def _evidence_run(items: str) -> subprocess.CompletedProcess[str]:
     [
         ("postgres", "PULSEIQ_TEST_POSTGRES", "postgres  FAILED: missing PULSEIQ_TEST_POSTGRES"),
         ("mariadb", "PULSEIQ_TEST_MARIADB", "mariadb   FAILED: missing PULSEIQ_TEST_MARIADB"),
-        ("mssql", "PULSEIQ_TEST_MSSQL", "mssql     held: MSSQL database tests are held"),
+        ("mssql", "PULSEIQ_TEST_MSSQL", "mssql     FAILED: missing PULSEIQ_TEST_MSSQL"),
     ],
 )
 def test_a_missing_database_setting_fails_the_evidence_run_and_names_it(

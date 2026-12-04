@@ -60,6 +60,7 @@ _SELECT_RUN = (
 )
 _COST_SINCE = f"SELECT COALESCE(SUM(model_cost_amount), 0) FROM {_RUN} WHERE created_on >= ?"  # noqa: S608
 _PURGE_BATCH = f"DELETE TOP (?) FROM {_RUN} WHERE created_on < ?"
+_PURGE_BATCH_TAGGED = f"DELETE TOP (?) FROM {_RUN} WHERE created_on < ? AND ai_agent_code = ?"
 _APPLIED_SCRIPTS = f"SELECT [ScriptName] FROM {_JOURNAL}"  # noqa: S608 - constants
 
 
@@ -136,14 +137,26 @@ class MsSqlRunStore:
             row = cursor.execute(_COST_SINCE, [_utc_naive(since_utc)]).fetchone()
         return Decimal(row[0]) if row is not None else Decimal(0)
 
-    def purge_batch(self, created_before_utc: datetime, batch_size: int) -> int:
+    def purge_batch(
+        self, created_before_utc: datetime, batch_size: int, ai_agent_code: str | None = None
+    ) -> int:
+        sizes = [
+            (pyodbc.SQL_INTEGER, 0, 0),
+            (pyodbc.SQL_TYPE_TIMESTAMP, _DATETIME2_SIZE, _DATETIME2_SCALE),
+        ]
+        parameters: list[Any] = [batch_size, _utc_naive(created_before_utc)]
+        statement = _PURGE_BATCH
+        if ai_agent_code is not None:
+            sizes.append((pyodbc.SQL_WVARCHAR, _NVARCHAR_WIDTH["ai_agent_code"], 0))
+            parameters.append(ai_agent_code)
+            statement = _PURGE_BATCH_TAGGED
         with self._connect() as connection:
             cursor = connection.cursor()
-            cursor.setinputsizes(
-                [
-                    (pyodbc.SQL_INTEGER, 0, 0),
-                    (pyodbc.SQL_TYPE_TIMESTAMP, _DATETIME2_SIZE, _DATETIME2_SCALE),
-                ]
-            )
-            cursor.execute(_PURGE_BATCH, [batch_size, _utc_naive(created_before_utc)])
+            cursor.setinputsizes(sizes)
+            cursor.execute(statement, parameters)
             return int(cursor.rowcount)
+
+    def login_name(self) -> str:
+        """The login this connection runs as (the evidence run checks it is pulseiq_agents)."""
+        with self._connect() as connection:
+            return str(connection.cursor().execute("SELECT SUSER_SNAME()").fetchone()[0])

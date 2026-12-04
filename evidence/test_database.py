@@ -17,10 +17,8 @@ value intact; the cost total and the purge select by created_on correctly.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any
 
 import pytest
 
@@ -110,7 +108,8 @@ def _table_columns(db_type: DbType, connection: str) -> dict[str, Column]:
     }
 
 
-def _record(created_on: datetime, cost: str = "0.012345") -> RunRecord:
+def _record(created_on: datetime) -> RunRecord:
+    """A test row: tagged zz_db_test, cost zero, so it can never move a day's cost total."""
     return RunRecord(
         id=new_id(),
         tenant_id="TEST",
@@ -125,7 +124,7 @@ def _record(created_on: datetime, cost: str = "0.012345") -> RunRecord:
         failure_class_code=None,
         input_token_count=21,
         output_token_count=3,
-        model_cost_amount=Decimal(cost),
+        model_cost_amount=Decimal(0),
         model_cost_currency_code="USD",
         duration_ms=812,
         correlation_id="db-test-ÆØÅ",
@@ -138,18 +137,38 @@ def _record(created_on: datetime, cost: str = "0.012345") -> RunRecord:
 
 
 def _far_past() -> datetime:
-    # Old enough that no real row is affected by the purge test's cut-off.
+    """Test rows are dated here: older than any real row, so no real row shares their window."""
     return datetime(2001, 1, 1, tzinfo=UTC)
+
+
+def _remove_test_rows(store: RunStore) -> None:
+    """Delete every zz_db_test row, and only those: the delete carries the tag in its WHERE."""
+    cutoff = datetime.now(UTC) + timedelta(days=1)
+    while store.purge_batch(cutoff, batch_size=1000, ai_agent_code=TEST_AGENT_CODE):
+        pass
+
+
+def _require_service_login_on_mssql(db_type: DbType, store: RunStore) -> None:
+    """On MSSQL the run must use the service's own login, so it also proves the grants."""
+    if isinstance(store, MsSqlRunStore):
+        login = store.login_name()
+        if login.lower() != "pulseiq_agents":
+            pytest.fail(
+                f"The MSSQL evidence run must connect as pulseiq_agents, not {login!r}: "
+                "set PULSEIQ_TEST_MSSQL with Uid=pulseiq_agents.",
+                pytrace=False,
+            )
 
 
 @pytest.mark.parametrize(("db_type", "item"), DIALECT_CASES)
 def test_migration_and_table_shape(db_type: DbType, item: str) -> None:
     connection = setting_for(item)
+    store = _store(db_type, connection)
+    _require_service_login_on_mssql(db_type, store)
     runner = _runner(db_type, connection)
     if runner is not None:
         run_migrations(db_type, runner)
         assert run_migrations(db_type, runner) == []  # idempotent
-    store = _store(db_type, connection)
     check_database_at_start_up(store, db_type)  # journal holds every expected script
 
     columns = _table_columns(db_type, connection)
@@ -166,28 +185,29 @@ def test_migration_and_table_shape(db_type: DbType, item: str) -> None:
 @pytest.mark.parametrize(("db_type", "item"), DIALECT_CASES)
 def test_run_row_round_trip_cost_and_purge(db_type: DbType, item: str) -> None:
     store = _store(db_type, setting_for(item))
+    _require_service_login_on_mssql(db_type, store)
+    _remove_test_rows(store)  # in case an earlier run died half-way
     ancient = _far_past()
-    old = _record(ancient, cost="0.500000")
-    recent = _record(ancient + timedelta(days=1), cost="0.250000")
-    written: list[RunRecord] = [old, recent]
+    old = _record(ancient)
+    recent = _record(ancient + timedelta(days=1))
     try:
-        for record in written:
-            store.insert_run(record)
+        store.insert_run(old)
+        store.insert_run(recent)
 
-        read_back = store.get_run(recent.id)
-        assert read_back == recent  # every value, including the non-ASCII correlation id
+        assert store.get_run(recent.id) == recent  # every value, the non-ASCII correlation id too
 
-        assert store.cost_since(ancient) >= Decimal("0.750000")
-        assert store.cost_since(ancient + timedelta(hours=12)) - store.cost_since(
+        # Test rows cost zero (expert condition), so the window's total is unchanged by them.
+        in_window = store.cost_since(ancient + timedelta(hours=12)) - store.cost_since(
             ancient + timedelta(days=2)
-        ) == Decimal("0.250000")
+        )
+        assert in_window == Decimal(0)
 
-        deleted = store.purge_batch(ancient + timedelta(hours=1), batch_size=1000)
-        assert deleted >= 1
+        deleted = store.purge_batch(
+            ancient + timedelta(hours=1), 1000, ai_agent_code=TEST_AGENT_CODE
+        )
+        assert deleted == 1
         assert store.get_run(old.id) is None
         assert store.get_run(recent.id) is not None
     finally:
-        store.purge_batch(ancient + timedelta(days=2), batch_size=1000)
-
-
-ConnectionFactory = Callable[[], Any]
+        _remove_test_rows(store)
+    assert store.get_run(recent.id) is None

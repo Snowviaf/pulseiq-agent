@@ -37,8 +37,8 @@ ITEMS: dict[str, EvidenceItem] = {
     "mssql": EvidenceItem(
         "mssql",
         "PULSEIQ_TEST_MSSQL",
-        "an ODBC connection string to a database where the DBA has run the MSSQL script",
-        held_reason="MSSQL database tests are held by the expert (Q19)",
+        "an ODBC connection string as pulseiq_agents, set by DevOps on STUK staging after the DBA "
+        "has run the script and grants; see docs/install-guide.md section 6",
     ),
     "cipher": EvidenceItem(
         "cipher",

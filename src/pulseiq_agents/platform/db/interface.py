@@ -73,8 +73,14 @@ class RunStore(Protocol):
     def cost_since(self, since_utc: datetime) -> Decimal:
         """Total ``model_cost_amount`` of rows created at or after ``since_utc``."""
 
-    def purge_batch(self, created_before_utc: datetime, batch_size: int) -> int:
-        """Delete at most ``batch_size`` rows created before the cut-off; return how many."""
+    def purge_batch(
+        self, created_before_utc: datetime, batch_size: int, ai_agent_code: str | None = None
+    ) -> int:
+        """Delete at most ``batch_size`` rows created before the cut-off; return how many.
+
+        The service never passes ``ai_agent_code``. The evidence run always does, so that every
+        statement it issues that deletes data names its own test tag in the WHERE clause.
+        """
 
 
 class MigrationRunner(Protocol):

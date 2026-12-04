@@ -42,6 +42,10 @@ _INSERT_RUN = (
 _SELECT_RUN = f"SELECT {', '.join(f'`{c}`' for c in _COLUMNS)} FROM {_RUN} WHERE `id` = %s"  # noqa: S608
 _COST_SINCE = f"SELECT COALESCE(SUM(`model_cost_amount`), 0) FROM {_RUN} WHERE `created_on` >= %s"  # noqa: S608
 _PURGE_BATCH = f"DELETE FROM {_RUN} WHERE `created_on` < %s ORDER BY `created_on` LIMIT %s"  # noqa: S608
+_PURGE_BATCH_TAGGED = (
+    f"DELETE FROM {_RUN} WHERE `created_on` < %s AND `ai_agent_code` = %s "  # noqa: S608
+    "ORDER BY `created_on` LIMIT %s"
+)
 _APPLIED_SCRIPTS = f"SELECT `scriptname` FROM {_JOURNAL}"  # noqa: S608 - constants
 _CREATE_JOURNAL = f"""
 CREATE TABLE IF NOT EXISTS {_JOURNAL}
@@ -122,10 +126,17 @@ class MariaDbRunStore:
             row = cursor.fetchone()
         return Decimal(row[0]) if row is not None else Decimal(0)
 
-    def purge_batch(self, created_before_utc: datetime, batch_size: int) -> int:
+    def purge_batch(
+        self, created_before_utc: datetime, batch_size: int, ai_agent_code: str | None = None
+    ) -> int:
+        cutoff = _utc_naive(created_before_utc)
         with self._connect() as connection:
             with connection.cursor() as cursor:
-                deleted = cursor.execute(_PURGE_BATCH, [_utc_naive(created_before_utc), batch_size])
+                if ai_agent_code is None:
+                    deleted = cursor.execute(_PURGE_BATCH, [cutoff, batch_size])
+                else:
+                    parameters = [cutoff, ai_agent_code, batch_size]
+                    deleted = cursor.execute(_PURGE_BATCH_TAGGED, parameters)
             connection.commit()
         return int(deleted)
 

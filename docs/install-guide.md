@@ -72,3 +72,39 @@ If it will not start, it prints why and exits with code 2 (configuration, secret
 3. Start it again.
 
 The database is unchanged by a rollback. V001 only adds this service's own two tables, which nothing else reads. To remove the service entirely, the DBA drops `nova_pulseiq.dbo.pulseiq_agents_run` and `nova_pulseiq.dbo.migration_journal_pulseiq_agents`, and nothing else.
+
+## 6. Evidence run on the box (MSSQL database tests; DevOps only)
+
+Proves the MSSQL script, the grants and the queries on the real server. Run by DevOps on the STUK staging box, after the DBA has run the script and the grants (`db/mssql/README.md`). The output goes back to RJ. It needs no `appsettings.json` and no `ENCRYPTION_KEY`.
+
+**What it touches:** only rows with `ai_agent_code = 'zz_db_test'`, at a cost of zero, dated 1 to 2 January 2001. It deletes them at the start and at the end, and every statement that deletes carries that tag in its `WHERE`. It connects as `pulseiq_agents` and refuses to run as any other login.
+
+```powershell
+cd C:\nova\pulseiq-agents
+uv sync --frozen                                   # includes pytest (the development group)
+# Set for this PowerShell session only, never with setx. Plain text, not encrypted; Uid must be pulseiq_agents.
+$env:PULSEIQ_TEST_MSSQL = 'Driver={ODBC Driver 18 for SQL Server};Server=<host>;Database=nova_pulseiq;Uid=pulseiq_agents;Pwd=<password>;Encrypt=yes;TrustServerCertificate=yes'
+uv run pytest evidence --items mssql
+Remove-Item Env:PULSEIQ_TEST_MSSQL
+```
+
+**A pass looks like this** (the last lines):
+
+```
+================================ evidence items ================================
+postgres  not requested
+mariadb   not requested
+mssql     passed (2 tests)
+cipher    not requested
+2 passed, 5 deselected
+```
+
+Anything else is a fail: send the whole output. `MISSING: PULSEIQ_TEST_MSSQL` means the variable is not set in this session.
+
+**Confirm no test rows are left** (the DBA, afterwards; expect 0):
+
+```sql
+SELECT COUNT(*) AS test_rows_left
+FROM nova_pulseiq.dbo.pulseiq_agents_run
+WHERE ai_agent_code = N'zz_db_test';
+```

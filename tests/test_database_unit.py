@@ -192,3 +192,42 @@ def test_health_db_is_503_when_unreachable_without_the_driver_message(
     assert (body["status"], body["database"], body["reachable"]) == (503, "nova_pulseiq", False)
     assert body["correlation_id"]
     assert "database down" not in response.text
+
+
+def test_the_tag_scoped_purge_names_the_tag_in_the_where_clause_on_every_dialect() -> None:
+    """The evidence run deletes only through this statement (expert condition, Q19)."""
+    from pulseiq_agents.platform.db import mariadb, mssql, postgres
+
+    for module in (postgres, mariadb, mssql):
+        statement = module._PURGE_BATCH_TAGGED.replace("`", "")
+        where = statement.split("WHERE", 1)[1]
+        assert "ai_agent_code = " in where, module.__name__
+        assert statement.lstrip().upper().startswith("DELETE")
+    # Postgres deletes through a sub-select, so the outer DELETE carries the tag as well.
+    assert postgres._PURGE_BATCH_TAGGED.startswith(
+        "DELETE FROM nova_pulseiq.pulseiq_agents_run WHERE ai_agent_code = %s"
+    )
+
+
+def test_the_tag_scoped_purge_leaves_untagged_rows_alone() -> None:
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    from pulseiq_agents.platform.db.interface import RunRecord
+    from pulseiq_agents.platform.ids import new_id
+
+    def row(code: str) -> RunRecord:
+        when = datetime(2001, 1, 1, tzinfo=UTC)
+        return RunRecord(
+            id=new_id(), tenant_id="T", company_code="T", branch_code="T", ai_agent_code=code,
+            ai_agent_version="1", prompt_version="v1", model_name="m", caller_code="job",
+            status_code="succeeded", input_token_count=0, output_token_count=0,
+            model_cost_amount=Decimal(0), model_cost_currency_code="USD", duration_ms=0,
+            correlation_id="c", created_by="X", created_on=when, updated_by="X", updated_on=when,
+            updated_at="x",
+        )  # fmt: skip
+
+    store = InMemoryRunStore(rows=[row("zz_db_test"), row("diagnostics")])
+
+    assert store.purge_batch(datetime.now(UTC), 1000, ai_agent_code="zz_db_test") == 1
+    assert [r.ai_agent_code for r in store.rows] == ["diagnostics"]

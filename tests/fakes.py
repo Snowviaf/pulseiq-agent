@@ -43,9 +43,16 @@ class InMemoryRunStore:
             (row.model_cost_amount for row in self.rows if row.created_on >= since_utc), Decimal(0)
         )
 
-    def purge_batch(self, created_before_utc: datetime, batch_size: int) -> int:
+    def purge_batch(
+        self, created_before_utc: datetime, batch_size: int, ai_agent_code: str | None = None
+    ) -> int:
         self._check()
-        old = [row for row in self.rows if row.created_on < created_before_utc][:batch_size]
+        old = [
+            row
+            for row in self.rows
+            if row.created_on < created_before_utc
+            and (ai_agent_code is None or row.ai_agent_code == ai_agent_code)
+        ][:batch_size]
         for row in old:
             self.rows.remove(row)
         return len(old)

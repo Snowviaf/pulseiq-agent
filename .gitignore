@@ -8,5 +8,6 @@ logs/
 dist/
 # local settings and secrets never go in the repository
 appsettings.local.json
+/appsettings.json
 .env
 .local-db/

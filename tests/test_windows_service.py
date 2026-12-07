@@ -168,5 +168,8 @@ def test_registration_is_automatic_with_restarts_inside_a_minute() -> None:
     import pulseiq_agents_service as host
 
     assert host.SERVICE_NAME == "pulseiq-agents"
-    assert host.RESTART_DELAYS_MS and all(delay < 60_000 for delay in host.RESTART_DELAYS_MS)
+    # X54: Windows uses the last action for every failure after the listed ones, so every delay,
+    # the last included, is 10 s: check 3 holds however often the process already ended that day.
+    assert len(host.RESTART_DELAYS_MS) == 3
+    assert all(delay == 10_000 for delay in host.RESTART_DELAYS_MS)
     assert Path(__file__).parent.parent == host.ROOT  # appsettings.json and logs/ live here

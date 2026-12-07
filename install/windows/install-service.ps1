@@ -2,7 +2,7 @@
 # Registers pulseiq-agents as a Windows service (pywin32). Run from an ELEVATED PowerShell, after
 # `uv sync --frozen` in the service's folder. See docs/install-guide.md, section "Windows service".
 #
-# Start type automatic; Windows restarts it 10, 20 and 30 seconds after it ends unexpectedly.
+# Start type automatic; Windows restarts it 10 seconds after every unexpected end, however many.
 # Does not start it: `Start-Service pulseiq-agents` when appsettings.json is ready.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path

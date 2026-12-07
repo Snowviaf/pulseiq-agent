@@ -11,8 +11,9 @@ How it runs (pywin32 312, ``win32serviceutil.py``):
   ``pywintypes3XX.dll`` there, so ``install`` copies them beside it; no PATH change is needed.
 * The class string registered is this file's path plus the class name, so ``pythonservice.exe``
   imports this module from this folder.
-* Start type automatic. Recovery: restart after 10, 20 and 30 seconds, counted afresh after a day
-  (``sc failure``), also when the service stops with an error (``sc failureflag``).
+* Start type automatic. Recovery: restart 10 seconds after every failure, however many there were
+  that day (``sc failure``), also when the service stops with an error (``sc failureflag``). The
+  delay never grows, so card check 3 holds even after earlier failures (expert ruling X54).
 * The account is the default one (LocalSystem), as NovaDhruv's .NET services are registered
   (novadhruv ``docs/deployment-guide.md``, step 3). ``ENCRYPTION_KEY`` is the machine-wide
   variable those services already use (install guide, section 1). Nothing is added to the
@@ -54,7 +55,7 @@ ROOT = HERE.parent.parent
 """The service's folder: ``appsettings.json`` is read here and relative log folders start here."""
 
 STOP_WAIT_HINT_MS = 30_000
-RESTART_DELAYS_MS = (10_000, 20_000, 30_000)
+RESTART_DELAYS_MS = (10_000, 10_000, 10_000)
 RESET_FAILURE_COUNT_SECONDS = 86_400
 
 _log = logging.getLogger("pulseiq_agents.service")

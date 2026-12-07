@@ -92,12 +92,14 @@ What the install sets up (`install/windows/pulseiq_agents_service.py`):
 | Program | pywin32's `pythonservice.exe`, in `.venv\`, with Python's DLLs copied beside it. No PATH change. |
 | Account | LocalSystem, as the .NET services are registered |
 | Start type | Automatic |
-| Recovery | Restart after 10, 20 and 30 seconds; the count starts again after a day. Also when it stops with an error. |
+| Recovery | Restart 10 seconds after every failure, however many there were that day. Also when it stops with an error. |
 | Settings, logs | `appsettings.json` in the service's folder; a relative `Logging:Directory` starts there too |
 | `ENCRYPTION_KEY` | The machine-wide variable from section 1, as the .NET services use it. Never put it in the service's own settings. |
 | Output | Not captured. The service's own log files are the record. |
 
-**Stopping** (`Stop-Service pulseiq-agents`, or Windows shutting down) stops the API cleanly: it stops taking new requests, lets the ones in flight finish (at most 10 seconds), then closes its connections and sends its last traces. If the API ends any other way, or cannot start, it records the error type and place (never the message) in its log and in the Windows Application event log, and the process ends; Windows then starts it again. If a setting is wrong it keeps failing, and each failure is logged: fix the setting, then `Restart-Service pulseiq-agents`.
+**Stopping** (`Stop-Service pulseiq-agents`, or Windows shutting down) stops the API cleanly: it stops taking new requests, lets the ones in flight finish (at most 10 seconds), then closes its connections and sends its last traces. If the API ends any other way, or cannot start, it records the error type and place (never the message) in its log and in the Windows Application event log, and the process ends; Windows then starts it again. If a setting is wrong it keeps failing, every 10 seconds, and each failure is logged: `Stop-Service pulseiq-agents`, fix the setting, then `Start-Service pulseiq-agents`.
+
+**If the database login's password is wrong**, the service retries every 10 seconds, and a login with a lockout policy may be locked. Stop the service before fixing the setting.
 
 **Card checks 1 to 3**, on the box, elevated; send the whole output back:
 

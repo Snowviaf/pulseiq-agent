@@ -60,7 +60,10 @@ def _problem(description: str) -> dict[str, Any]:
     responses={
         400: _problem("A request field is missing, malformed or not part of this request."),
         401: _problem("No sign-in token, or the token is not valid."),
-        403: _problem("tenant_id or user_id in the body is not the signed-in user's."),
+        403: _problem(
+            "The token is for another tenant than this installation's, or tenant_id or user_id "
+            "in the body is not the signed-in user's."
+        ),
         429: _problem("The daily AI cost limit is reached; no model call was made."),
         500: _problem("Unexpected error."),
         502: _problem(

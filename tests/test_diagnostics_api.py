@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,7 +12,8 @@ from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import ModelAuthenticationError
 
 from pulseiq_agents.api.app import create_app
-from pulseiq_agents.platform.config import Settings
+from pulseiq_agents.platform.config import Settings, load_settings
+from tests.conftest import settings_document, write_settings
 from tests.fakes import InMemoryRunStore
 from tests.models import ScriptedModel
 from tests.support import make_services, make_token
@@ -125,6 +127,34 @@ def test_different_tenant_in_the_body_is_403_and_no_model_call(
     assert response.status_code == 403
     assert model.calls == 0
     assert store.rows == []
+
+
+def test_a_valid_token_for_another_tenant_is_403_with_no_model_call_and_no_row(
+    client: TestClient, model: ScriptedModel, store: InMemoryRunStore
+) -> None:
+    response = client.post(PATH, json=context(tenant_id="BTDK"), headers=auth(tenant_id="BTDK"))
+
+    assert response.status_code == 403
+    assert response.json()["type"] == "about:blank"
+    assert model.calls == 0
+    assert store.rows == []
+
+
+def test_the_installation_tenant_comes_from_service_identity(
+    tmp_path: Path, store: InMemoryRunStore, model: ScriptedModel
+) -> None:
+    document = settings_document(
+        ServiceIdentity={"TenantId": "BTDK", "CompanyCode": "BTDK", "BranchCode": "DK"}
+    )
+    settings = load_settings(write_settings(tmp_path, document), {})
+    with _client(settings, store, model) as client:
+        theirs = client.post(PATH, json=context(tenant_id="BTDK"), headers=auth(tenant_id="BTDK"))
+        stuk = client.post(PATH, json=context(), headers=auth())
+
+    assert theirs.status_code == 200
+    assert [row.tenant_id for row in store.rows] == ["BTDK"]
+    assert stuk.status_code == 403
+    assert model.calls == 1
 
 
 def test_made_up_field_is_400_naming_it(client: TestClient, model: ScriptedModel) -> None:

@@ -42,6 +42,7 @@ Every setting is in `appsettings.json` beside the service (start from `appsettin
 | `Model:DailyCostLimit` | US dollars per tenant day. `0` refuses every model call. |
 | `Model:Prices` | US dollars per million tokens, for the configured `Model:Name`. |
 | `ServiceIdentity:*` | Tenant, company and branch that scheduled programs run under. |
+| `ServiceIdentity:TenantId` | Also the one tenant this installation serves: a sign-in token for any other tenant is refused (403). Must be the tenant id exactly as CommonUX puts it in tokens (case counts). |
 | `Retention:RunDays` | Days of run rows kept (default 400). |
 | `Logging:Directory` | Where the rotating log files go (`pulseiq-agents.log`). |
 | `OpenTelemetry:OtlpEndpoint` | Empty = off. An OTLP **HTTP** endpoint (usually port 4318), not the gRPC 4317 the .NET services use. |

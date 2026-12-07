@@ -165,6 +165,38 @@ def test_tenant_is_compared_exactly(client: TestClient) -> None:
     assert response.status_code == 403
 
 
+# --- one tenant per installation (expert ruling X50): ServiceIdentity:TenantId is STUK here -----
+
+
+def test_a_valid_token_for_another_tenant_is_403(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/probe", json=context(tenant_id="BTDK"), headers=auth(make_token(tenant_id="BTDK"))
+    )
+
+    assert response.status_code == 403
+    assert response.json()["type"] == "about:blank"
+    assert response.json()["title"] == "Forbidden"
+
+
+def test_the_installation_tenant_is_compared_exactly(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/probe", json=context(tenant_id="stuk"), headers=auth(make_token(tenant_id="stuk"))
+    )
+
+    assert response.status_code == 403
+
+
+def test_a_missing_context_field_is_400_before_the_installation_tenant_check(
+    client: TestClient,
+) -> None:
+    body = context(tenant_id="BTDK")
+    del body["branch_code"]
+
+    response = client.post("/api/v1/probe", json=body, headers=auth(make_token(tenant_id="BTDK")))
+
+    assert response.status_code == 400
+
+
 def test_different_user_in_the_body_is_403(client: TestClient) -> None:
     response = client.post("/api/v1/probe", json=context(user_id="SOMEONE"), headers=auth())
 

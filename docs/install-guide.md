@@ -99,6 +99,8 @@ What the install sets up (`install/windows/pulseiq_agents_service.py`):
 
 **Stopping** (`Stop-Service pulseiq-agents`, or Windows shutting down) stops the API cleanly: it stops taking new requests, lets the ones in flight finish (at most 10 seconds), then closes its connections and sends its last traces. If the API ends any other way, or cannot start, it records the error type and place (never the message) in its log and in the Windows Application event log, and the process ends; Windows then starts it again. If a setting is wrong it keeps failing, every 10 seconds, and each failure is logged: `Stop-Service pulseiq-agents`, fix the setting, then `Start-Service pulseiq-agents`.
 
+**After a server restart** the service may fail a few times until the database is up, then starts by itself (Windows retries every 10 seconds).
+
 **If the database login's password is wrong**, the service retries every 10 seconds, and a login with a lockout policy may be locked. Stop the service before fixing the setting.
 
 **Card checks 1 to 3**, on the box, elevated; send the whole output back:
@@ -107,7 +109,7 @@ What the install sets up (`install/windows/pulseiq_agents_service.py`):
 |---|---|
 | 1. Present, running, automatic | `.\install\windows\check-service.ps1 -Port 6220` |
 | 2. Running again after a server restart | Restart the server, then `.\install\windows\check-service.ps1 -Port 6220` |
-| 3. Started again within a minute after its process is ended | `.\install\windows\check-service.ps1 -Port 6220 -EndProcess` (ends it as Task Manager does, and times the restart) |
+| 3. Answering again within a minute after its process is ended | `.\install\windows\check-service.ps1 -Port 6220 -EndProcess` (ends it as Task Manager does, then times until `GET /health` answers 200 again; the state "Running" alone does not count, because Windows shows it before the API has started) |
 
 **Upgrade:** `Stop-Service pulseiq-agents`, update the folder, `uv sync --frozen --no-dev`, then `.\install\windows\remove-service.ps1` and `.\install\windows\install-service.ps1` (this copies the new Python DLLs), then `Start-Service pulseiq-agents`.
 

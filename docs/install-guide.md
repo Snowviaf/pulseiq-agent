@@ -79,6 +79,8 @@ Proves the MSSQL script, the grants and the queries on the real server. Run by D
 
 **What it touches:** only rows with `ai_agent_code = 'zz_db_test'`: six rows dated 1 to 3 January 2001, with small costs, used to prove the daily cost total. Being dated 2001, they can never count towards a real day. It deletes them at the start and at the end, and every statement that deletes carries that tag in its `WHERE`. It connects as `pulseiq_agents` and refuses to run as any other login.
 
+**Run it with the `pulseiq-agents` service stopped, or before the service is first started**, and with no `pulseiq-agents run` or `pulseiq-agents purge` command running. A real run row written between the test's two cost totals would fail the test wrongly, and so would the service's own retention purge, which deletes the 2001 rows.
+
 ```powershell
 cd C:\nova\pulseiq-agents
 uv sync --frozen                                   # includes pytest (the development group)
@@ -94,7 +96,7 @@ Remove-Item Env:PULSEIQ_TEST_MSSQL
 ================================ evidence items ================================
 postgres  not requested
 mariadb   not requested
-mssql     passed (2 tests)
+mssql     passed (2 tests; cost sum and boundaries proved on a real database)
 cipher    not requested
 2 passed, 5 deselected
 ```

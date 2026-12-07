@@ -101,8 +101,8 @@ b331431 M1-S0: report to the expert
 
 **Start-up time** (accepted, no change now): process start to `/health` 200 is 8.4 to 9.5 s warm, 17.6 s cold. Imports about 5.5 to 6.6 s (the `anthropic` library about 3 s, `pydantic_ai` about 1.2 s); the failed CommonUX key fetch about 2.3 s; the database check about 0.1 s. Loading the provider library only when first needed is **noted for after S0**; do not do it in S0.
 
-**Waiting on the expert:**
-- **Patch 04 no longer applies.** novadhruv `f78c582f` (5 Dec) took table id 242 and column ids 1199 onwards. A rebuilt patch (table **244**, columns **1234 to 1243**, comment "next free ones on 7 Dec 2026 (table 243, column 1233)"; nothing else differs; `git apply --check` passed) was offered and is **not committed**: wait for the expert's yes. It lived in the session scratchpad, which may be gone: rebuild it from the committed patch by changing only those ids and the comment, check the ids are still free in novadhruv's naming registry, and re-run `git apply --check`.
+**Handover patches:**
+- **Patch 04 renumbered (X56, committed):** table **244**, columns **1234 to 1243**; the old ids (242, 1199 to 1208) were taken by novadhruv `f78c582f`. The patch comment says the ids are **provisional**: whoever applies it after sign-off runs `git apply --check` first and renumbers if needed. All five patches passed `git apply --check` against novadhruv `eb5bc5a6` on 7 Dec.
 - Patch 03's status cell is out of date; it is rewritten at sign-off. Patches 01 and 05 are still right; 02 was refreshed (X51).
 
 **Still held by the expert:** HTTPS. The two-server design is **accepted**: two `uvicorn.Server` objects over one app on one loop, the second with `lifespan="off"`. Build it when the expert sends the certificate source.
@@ -171,7 +171,7 @@ b331431 M1-S0: report to the expert
   - The cost sum is asserted as `cost_since(2001-01-01 12:00) − cost_since(2001-01-03 00:00) = 0.123000`, with rows just before, on and after both boundaries.
 - **Versions.** PostgreSQL 17.12 and MariaDB 11.4 are the right ones; use no feature newer than those.
 - **Python** 3.14 (uses stdlib `uuid.uuid7()`); dependencies with exact pins in `uv.lock`; `tzdata`; `pyyaml` for development only.
-- **Patch 04**: the `duration_ms` registry text is widened. No other patch changes (ids now conflict; see "Waiting on the expert").
+- **Patch 04**: the `duration_ms` registry text is widened. No other patch changes (ids renumbered to 244 and 1234 to 1243 on 7 Dec, X56).
 
 ### Rulings of 7 Dec (X46 to X55)
 
@@ -184,6 +184,7 @@ b331431 M1-S0: report to the expert
 - **X52.** `tests/test_route_guards.py`: every `/api/v1` route depends on `caller` (walks `fastapi.routing.iter_route_contexts`; FastAPI 0.165 keeps an included router as one `app.routes` entry).
 - **X53.** Local trial of card checks 1 and 3 on a developer machine is **interim** evidence; DevOps still run checks 1 to 3 on STUK staging. A machine-wide `ENCRYPTION_KEY` was seen by the service **without a reboot** here.
 - **X54.** Restart **10 s after every failure** (`RESTART_DELAYS_MS = (10_000, 10_000, 10_000)`; reset period 86400 s). Windows applies the last listed action to every later failure, so a growing delay broke check 3 after earlier failures. A wrong setting or a database that is down means a retry every 10 s: accepted. Install guide: a wrong database password may lock a login with a lockout policy, so stop the service before fixing it; after a server restart the service may fail a few times until the database is up, then starts by itself.
+- **X56.** Patch 04 renumbered to table 244 and columns 1234 to 1243; ids are provisional (see "Handover patches").
 - **X55.** Card check 3 is read as **"answering again within a minute"**. `check-service.ps1 -EndProcess` polls until `/health` answers 200 (or 90 s), prints both times, and passes only if `/health` answered in under 60 s. pywin32 reports Running before our code starts, so the state alone does not count. Health calls go to `127.0.0.1` with a 5 s timeout: a refused call takes about 2 s on Windows, and with a 2 s timeout the calls kept failing after the API was up.
 
 ---
@@ -235,7 +236,7 @@ The verified zips are cached in the session scratchpad (`...\scratchpad\dl\pg` a
 
 ## Next steps, in order
 
-1. **Patch 04**: when the expert says yes, commit the renumbered patch (see "Waiting on the expert").
+1. **Clean-up of the local service trial**: when RJ's colleague has done it, confirm without elevation that the `pulseiq-agents` service is gone and the machine-wide `ENCRYPTION_KEY` is cleared (`Get-Service`, `[Environment]::GetEnvironmentVariable('ENCRYPTION_KEY','Machine')`).
 2. **When DevOps send the STUK staging output** (MSSQL evidence run; card checks 1 to 3 with `check-service.ps1 -Port 6220`): report it item by item. You never run either yourself.
 3. **When the team's Postgres and MariaDB test tenants are available:** the evidence run on each (`PULSEIQ_TEST_POSTGRES`, `PULSEIQ_TEST_MARIADB`, admin login), reported per item.
 4. **When the nova-cipher sample arrives:** put it in `evidence/fixtures/nova_cipher_sample.json` (throwaway key, expected text; nothing else), then run `uv run pytest evidence --items cipher`. Then also remove the guard case `test_a_missing_cipher_sample_fails_the_evidence_run_and_names_it`, which fails on purpose once the sample exists.

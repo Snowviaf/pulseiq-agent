@@ -17,6 +17,7 @@ dependencies = [
     "pymysql==1.2.4",
     "opentelemetry-sdk==1.45.3",
     "opentelemetry-exporter-otlp-proto-http==1.45.3",
+    "pywin32==312 ; sys_platform == 'win32'",
 ]
 
 [project.scripts]
@@ -85,7 +86,7 @@ packages = ["pulseiq_agents"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
-module = ["pyodbc", "pymysql", "pymysql.*"]
+module = ["pyodbc", "pymysql", "pymysql.*", "servicemanager", "win32service", "win32serviceutil", "pywintypes"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -2,14 +2,16 @@
 
 One Python process. It listens on its own port, like the .NET services, with nothing in front of it. Port number **20**: HTTP **6220** on a staging box, **6120** on live, **5120** locally.
 
-> **Not in this version: the Windows service install and HTTPS.** Which host runs the process as a Windows service is still to be decided by the expert (Stage 0 reply, section 3.1), and so is TLS (3.2). Until then the service runs from a console (step 4). This page gets the Windows service steps when the expert decides.
+It runs as the Windows service `pulseiq-agents` (section 4.2), hosted by pywin32.
+
+> **Not in this version: HTTPS.** TLS waits for the certificate source (Stage 0 reply, section 3.2).
 
 ## 1. Prerequisites (once per server)
 
 | What | Why | Check |
 |---|---|---|
 | `uv` (Astral) | Installs Python 3.14 and the exact locked packages | `uv --version` |
-| Python 3.14 | The service's runtime | `uv python install 3.14` |
+| Python 3.14, in a machine folder | The service's runtime. Not under a user's profile: the service runs as LocalSystem and must not depend on one person's account | `$env:UV_PYTHON_INSTALL_DIR = "C:\nova\python"; uv python install 3.14` |
 | Microsoft ODBC Driver 18 for SQL Server (MSSQL installations only) | The MSSQL database driver | `Get-OdbcDriver -Name "ODBC Driver 18 for SQL Server"` |
 | Outbound HTTPS to the model provider (`api.anthropic.com:443`) | Model calls | Card Ready item |
 | `ENCRYPTION_KEY`, machine-wide | Decrypts the encrypted settings; the same key the .NET services use | `setx ENCRYPTION_KEY "<key>" /M` (never in a file) |
@@ -20,6 +22,7 @@ One Python process. It listens on its own port, like the .NET services, with not
 ```powershell
 # Copy the pulseiq-agents folder (this repository, at the released commit) to the server, e.g.
 cd C:\nova\pulseiq-agents
+$env:UV_PYTHON_INSTALL_DIR = "C:\nova\python"   # the Python from section 1
 uv sync --frozen --no-dev          # exact versions from uv.lock, checked against its hashes
 copy appsettings.template.json appsettings.json
 ```
@@ -56,6 +59,10 @@ The service decrypts every secret when it starts and refuses to start if any fai
 
 ## 4. Run and check it works
 
+### 4.1 From a console (first check, and troubleshooting)
+
+Stop the Windows service first if it is installed (`Stop-Service pulseiq-agents`): both use the same port.
+
 ```powershell
 uv run pulseiq-agents serve                  # the API; Ctrl+C stops it
 curl http://localhost:6220/health            # {"status":"Healthy"}
@@ -65,11 +72,49 @@ uv run pulseiq-agents run diagnostics        # one model call as a scheduled pro
 
 If it will not start, it prints why and exits with code 2 (configuration, secrets or database). Code 1 means the work failed (for example, the model key was rejected). The log file has the detail, under the correlation id.
 
+### 4.2 As a Windows service
+
+From an **elevated** PowerShell, in the service's folder, after sections 1 to 3 and a good start from the console (4.1):
+
+```powershell
+cd C:\nova\pulseiq-agents
+.\install\windows\install-service.ps1      # registers pulseiq-agents; does not start it
+Start-Service pulseiq-agents
+.\install\windows\check-service.ps1        # card check 1: present, Running, StartMode Auto; /health answers
+```
+
+What the install sets up (`install/windows/pulseiq_agents_service.py`):
+
+| | |
+|---|---|
+| Name | `pulseiq-agents` (display name "Nova PulseIQ Agents") |
+| Program | pywin32's `pythonservice.exe`, in `.venv\`, with Python's DLLs copied beside it. No PATH change. |
+| Account | LocalSystem, as the .NET services are registered |
+| Start type | Automatic |
+| Recovery | Restart after 10, 20 and 30 seconds; the count starts again after a day. Also when it stops with an error. |
+| Settings, logs | `appsettings.json` in the service's folder; a relative `Logging:Directory` starts there too |
+| `ENCRYPTION_KEY` | The machine-wide variable from section 1, as the .NET services use it. Never put it in the service's own settings. |
+| Output | Not captured. The service's own log files are the record. |
+
+**Stopping** (`Stop-Service pulseiq-agents`, or Windows shutting down) stops the API cleanly: it stops taking new requests, lets the ones in flight finish (at most 10 seconds), then closes its connections and sends its last traces. If the API ends any other way, or cannot start, it records the error type and place (never the message) in its log and in the Windows Application event log, and the process ends; Windows then starts it again. If a setting is wrong it keeps failing, and each failure is logged: fix the setting, then `Restart-Service pulseiq-agents`.
+
+**Card checks 1 to 3**, on the box, elevated; send the whole output back:
+
+| Check | Command |
+|---|---|
+| 1. Present, running, automatic | `.\install\windows\check-service.ps1 -Port 6220` |
+| 2. Running again after a server restart | Restart the server, then `.\install\windows\check-service.ps1 -Port 6220` |
+| 3. Started again within a minute after its process is ended | `.\install\windows\check-service.ps1 -Port 6220 -EndProcess` (ends it as Task Manager does, and times the restart) |
+
+**Upgrade:** `Stop-Service pulseiq-agents`, update the folder, `uv sync --frozen --no-dev`, then `.\install\windows\remove-service.ps1` and `.\install\windows\install-service.ps1` (this copies the new Python DLLs), then `Start-Service pulseiq-agents`.
+
+**Remove:** `.\install\windows\remove-service.ps1` stops it, then removes the registration. The folder, settings and logs stay.
+
 ## 5. Roll back
 
-1. Stop the process.
+1. `Stop-Service pulseiq-agents`.
 2. Put the previous release's folder back, or `git checkout <previous tag>` and run `uv sync --frozen --no-dev`.
-3. Start it again.
+3. Run `.\install\windows\remove-service.ps1`, then the previous release's `.\install\windows\install-service.ps1`, then `Start-Service pulseiq-agents`.
 
 The database is unchanged by a rollback. V001 only adds this service's own two tables, which nothing else reads. To remove the service entirely, the DBA drops `nova_pulseiq.dbo.pulseiq_agents_run` and `nova_pulseiq.dbo.migration_journal_pulseiq_agents`, and nothing else.
 

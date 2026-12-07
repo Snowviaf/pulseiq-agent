@@ -1,6 +1,6 @@
-# Resume prompt: pulseiq-agents, M1-S0 (session of 4 Dec 2026)
+# Resume prompt: pulseiq-agents, M1-S0 (sessions of 4 and 7 Dec 2026)
 
-Paste this into a new session to carry on. It says who you are, where things stand, what the expert has ruled, and what to watch for.
+Paste this into a new session to carry on. It says who you are, where things stand, what the expert has ruled, and what to watch for. Last updated 7 Dec 2026, evening.
 
 ---
 
@@ -41,6 +41,7 @@ The rules from the original prompt still hold:
 | MSSQL handover (DBA) | `db/mssql/README.md`, `post-check-V001.sql`, `grants-V001.sql`; script in `src/pulseiq_agents/platform/db/migrations/mssql/` |
 | Grants, Postgres and MariaDB | `db/postgres/grants-V001.sql` (run as the **schema owner**), `db/mariadb/grants-V001.sql` |
 | Patches for novadhruv | `handover/novadhruv/01..05` (ports, contract, portfolio, naming registry, worker-processes). **Applied after sign-off. Do not change them unless the expert asks.** |
+| Windows service | `install/windows/` (pywin32 312): `install-service.ps1`, `remove-service.ps1`, `check-service.ps1 [-EndProcess] [-Port 6220]`, `pulseiq_agents_service.py`, `service_runner.py`; install guide section 4.2 |
 | Local databases | `tools/local_db.sh` (Postgres 17.12, MariaDB 11.4.14; folder `.local-db/`, git-ignored) |
 | Contract check | `tools/check_contract.py`; naming registry check: `tools/check_naming_registry.py` |
 
@@ -56,6 +57,16 @@ Dependencies point one way: `api` and `cli` → `agents` → `platform`. `tests/
 ### Commits (newest first)
 
 ```
+424d290 check-service.ps1: card check 3 is judged on GET /health answering (X55)
+a07175f Windows service: restart 10 s after every failure (X54)
+dca5a17 Never commit appsettings.json
+f820f5f Test: every /api/v1 route depends on caller (X52)
+35ab993 Handover patch 02: the contract as it is now (X51)
+3d0807e One tenant per installation: a token for another tenant is 403 (X50)
+d6b8a56 Windows service host: pywin32 312 (card checks 1 to 3)
+860d308 WWW-Authenticate on every 401 (X46)
+969d6de Install guide, section 6: run the MSSQL evidence run with the service stopped (X48)
+e9349cc Add session resume file for M1-S0 (4 Dec 2026)
 8faa795 Evidence run proves the cost sum and its boundaries on a real database
 a7a4c0d MSSQL evidence run on the expert's terms (Q19 released)
 5e9f945 Two runs: the unit run, and an evidence run where nothing skips
@@ -71,24 +82,30 @@ b331431 M1-S0: report to the expert
 
 ---
 
-## Status at the end of 4 Dec 2026
+## Status at the end of 7 Dec 2026
 
-**S0 is built but NOT signed off.** Sign-off needs the evidence run fully green in these places:
+**S0 is built but NOT signed off.** All nine card tasks are built, plus the Windows service host. Only HTTPS is held. Sign-off needs the evidence run fully green in these places, and the 15 test-card checks run by the tester on STUK staging (none run there yet):
 
 | Item | Where it must pass | State |
 |---|---|---|
-| MSSQL database tests | STUK staging, run by **DevOps** as `pulseiq_agents`, after the DBA runs the script and grants | Waiting. The **statement list** was sent in the last reply; the expert must confirm every statement is tagged before DevOps run it |
+| MSSQL database tests | STUK staging, run by **DevOps** as `pulseiq_agents`, with the service stopped (X48), after the DBA runs the script and grants | Waiting on the DBA. Statement list confirmed by the expert (X47) |
 | Postgres database tests | The team's Postgres **test tenant** | Passed on a **local instance** only (interim evidence) |
 | MariaDB database tests | The team's MariaDB **test tenant** | Passed on a **local instance** only (interim evidence) |
 | nova-cipher parity | Anywhere, once the sample arrives | Waiting for `evidence/fixtures/nova_cipher_sample.json` (Q28) |
+| Card checks 1 to 3 (Windows service) | STUK staging, by DevOps | **Interim pass on RJ's colleague's machine (7 Dec)** from `424d290`: check 1 passed; check 3 passed once (state Running 16.6 s, `/health` 18.6 s); clean stop passed; three restart actions of 10000 ms. Check 2 (server restart) not run anywhere. The expert accepted the pywin32 host as working; no fallback |
 
-**Last results:**
-- Unit run: 168 passed, nothing skipped.
-- Evidence run: postgres and mariadb passed (2 tests each; cost sum and boundaries proved on a real database); mssql failed (missing `PULSEIQ_TEST_MSSQL`); cipher failed (missing the sample).
+**Last results (7 Dec):**
+- Unit run: 189 passed, nothing skipped. Ruff and mypy clean (53 files, plus 2 in `install/windows`).
+- Contract check: Spectral 0 findings, 8 relapse rules fire, 0 differences, CONTRACT CHECK PASSED.
+- Evidence run: postgres and mariadb passed (local; cost sum and boundaries proved on a real database); mssql failed (missing `PULSEIQ_TEST_MSSQL`); cipher failed (missing the sample).
 
-**Still held by the expert:**
-- The Windows service host. `sc create` needs a program that talks to Windows' service manager; the options are pywin32, WinSW or NSSM, and I recommended pywin32.
-- HTTPS. The two-server design is **accepted**: two `uvicorn.Server` objects over one app on one loop, the second with `lifespan="off"`. Build it when the expert sends the certificate source.
+**Start-up time** (accepted, no change now): process start to `/health` 200 is 8.4 to 9.5 s warm, 17.6 s cold. Imports about 5.5 to 6.6 s (the `anthropic` library about 3 s, `pydantic_ai` about 1.2 s); the failed CommonUX key fetch about 2.3 s; the database check about 0.1 s. Loading the provider library only when first needed is **noted for after S0**; do not do it in S0.
+
+**Waiting on the expert:**
+- **Patch 04 no longer applies.** novadhruv `f78c582f` (5 Dec) took table id 242 and column ids 1199 onwards. A rebuilt patch (table **244**, columns **1234 to 1243**, comment "next free ones on 7 Dec 2026 (table 243, column 1233)"; nothing else differs; `git apply --check` passed) was offered and is **not committed**: wait for the expert's yes. It lived in the session scratchpad, which may be gone: rebuild it from the committed patch by changing only those ids and the comment, check the ids are still free in novadhruv's naming registry, and re-run `git apply --check`.
+- Patch 03's status cell is out of date; it is rewritten at sign-off. Patches 01 and 05 are still right; 02 was refreshed (X51).
+
+**Still held by the expert:** HTTPS. The two-server design is **accepted**: two `uvicorn.Server` objects over one app on one loop, the second with `lifespan="off"`. Build it when the expert sends the certificate source.
 
 **Owed by others:**
 - STUK staging `Jwt:Issuer` and `Jwt:Audience` (tests use the template values `https://auth.nova.internal` and `nova-api`);
@@ -98,7 +115,20 @@ b331431 M1-S0: report to the expert
 - the model key;
 - outbound HTTPS to the provider;
 - the collector's OTLP **HTTP** port (usually 4318; the .NET services use gRPC on 4317);
+- the DBA's MSSQL script run and the `pulseiq_agents` login;
+- the Postgres and MariaDB test tenants;
+- the nova-cipher sample (Q28);
+- the certificate source (HTTPS);
 - client production database versions (the expert has asked).
+
+**Not run (and why):**
+- MSSQL evidence run: needs the DBA and DevOps on STUK staging.
+- Postgres/MariaDB evidence run on the test tenants: tenants not provided.
+- Cipher parity: sample not provided.
+- Card check 2 (service back after a server restart): not run anywhere.
+- Card checks 1 to 3 on STUK staging: DevOps.
+- All 15 test-card checks by the tester on STUK staging.
+- `check-service.ps1 -EndProcess` has no automated test (the unit run does not run PowerShell); its check-3 logic was run once against stand-ins (4 cases, right verdicts), and for real on RJ's colleague's machine.
 
 ---
 
@@ -141,7 +171,20 @@ b331431 M1-S0: report to the expert
   - The cost sum is asserted as `cost_since(2001-01-01 12:00) − cost_since(2001-01-03 00:00) = 0.123000`, with rows just before, on and after both boundaries.
 - **Versions.** PostgreSQL 17.12 and MariaDB 11.4 are the right ones; use no feature newer than those.
 - **Python** 3.14 (uses stdlib `uuid.uuid7()`); dependencies with exact pins in `uv.lock`; `tzdata`; `pyyaml` for development only.
-- **Patch 04**: the `duration_ms` registry text is widened. No other patch changes.
+- **Patch 04**: the `duration_ms` registry text is widened. No other patch changes (ids now conflict; see "Waiting on the expert").
+
+### Rulings of 7 Dec (X46 to X55)
+
+- **X46, `WWW-Authenticate`.** Every 401 carries it. No token (or another scheme): `Bearer`. A refused token, including sign-in-too-old: `Bearer error="invalid_token"`. **Never** `error_description` (stricter than ASP.NET's default on purpose). The contract's 401 refers to `#/components/responses/Unauthorized`, which declares the header. Version stays 0.1.0.
+- **X47, MSSQL statement list confirmed.** I had wrongly said row 6 was dated 31 Dec 2000; it is 1 Jan 2001 11:59:59 UTC (`LOWER - SECOND`). The install guide was already right.
+- **X48.** DevOps run the MSSQL evidence run with the service stopped (install guide, section 6).
+- **X49/X50, one tenant per installation.** One deployment serves one tenant. `caller` compares the token's `tenant_id` with `ServiceIdentity:TenantId` exactly; a mismatch is the existing 403 (`about:blank`), checked after the 401 and the 400 for missing fields. No cost filter by tenant. Install guide has the `ServiceIdentity:TenantId` row.
+- **Service host.** NSSM withdrawn; **pywin32 312** (`pywin32==312; sys_platform == 'win32'`), everything under `install/windows/`. Start type automatic, LocalSystem, `ENCRYPTION_KEY` machine-wide, output not captured. Stop is clean (uvicorn `should_exit`, 10 s grace). Failures are logged by type and place, then `os._exit(1)`, so Windows restarts it. pywin32's release notes do not state 3.14 support; the PyPI classifier and the cp314 wheels (since 311) do, and it ran here on 3.14.10.
+- **X51.** Patch 02 is regenerated from the current contract; check the other patches against today's code at each report.
+- **X52.** `tests/test_route_guards.py`: every `/api/v1` route depends on `caller` (walks `fastapi.routing.iter_route_contexts`; FastAPI 0.165 keeps an included router as one `app.routes` entry).
+- **X53.** Local trial of card checks 1 and 3 on a developer machine is **interim** evidence; DevOps still run checks 1 to 3 on STUK staging. A machine-wide `ENCRYPTION_KEY` was seen by the service **without a reboot** here.
+- **X54.** Restart **10 s after every failure** (`RESTART_DELAYS_MS = (10_000, 10_000, 10_000)`; reset period 86400 s). Windows applies the last listed action to every later failure, so a growing delay broke check 3 after earlier failures. A wrong setting or a database that is down means a retry every 10 s: accepted. Install guide: a wrong database password may lock a login with a lockout policy, so stop the service before fixing it; after a server restart the service may fail a few times until the database is up, then starts by itself.
+- **X55.** Card check 3 is read as **"answering again within a minute"**. `check-service.ps1 -EndProcess` polls until `/health` answers 200 (or 90 s), prints both times, and passes only if `/health` answered in under 60 s. pywin32 reports Running before our code starts, so the state alone does not count. Health calls go to `127.0.0.1` with a 5 s timeout: a refused call takes about 2 s on Windows, and with a 2 s timeout the calls kept failing after the API was up.
 
 ---
 
@@ -182,15 +225,19 @@ The verified zips are cached in the session scratchpad (`...\scratchpad\dl\pg` a
    - a request-envelope log leak;
    - a database-shape test that ignored column widths.
 8. **When the expert says something "did not reach me"**, re-send it in full in the chat reply.
+9. **pywin32 service install** moves `pythonservice.exe` into `.venv\` and copies `python3XX.dll`, `python3.dll`, `vcruntime140*.dll` and `pywintypes3XX.dll` beside it (else exit `0xC0000135`). It also copies `pywintypes314.dll` into the uv Python folder.
+10. **Windows logs no 7036 events for this service here**: only 7045 (installed) and 7031 (ended; "corrective action in N ms"). To time a restart, record the new process's creation time (`Win32_Process.CreationDate`, readable without elevation) while it runs.
+11. **A refused TCP connection takes about 2 s on Windows**, and a first call to `localhost` may try IPv6 first (2.2 s here). Use `127.0.0.1` when timing.
+12. **Git Bash heredocs can mangle backslashes** in Windows paths: write a Python script file with raw strings. Python `write_text` on Windows writes CRLF; use `write_bytes` with LF (`.gitattributes` is `eol=lf`).
+13. **Elevation**: this shell is not elevated. Anything needing it (service install, ending a SYSTEM process, machine-wide variables) goes to RJ's colleague as exact steps.
 
 ---
 
 ## Next steps, in order
 
-1. **Wait for the expert to confirm the MSSQL statement list.** If the expert asks for changes, make them, re-run the unit run and the local evidence run, and send the list again.
-2. **When DevOps send the STUK staging MSSQL output** (via RJ): report the mssql item from it. You never run it yourself.
+1. **Patch 04**: when the expert says yes, commit the renumbered patch (see "Waiting on the expert").
+2. **When DevOps send the STUK staging output** (MSSQL evidence run; card checks 1 to 3 with `check-service.ps1 -Port 6220`): report it item by item. You never run either yourself.
 3. **When the team's Postgres and MariaDB test tenants are available:** the evidence run on each (`PULSEIQ_TEST_POSTGRES`, `PULSEIQ_TEST_MARIADB`, admin login), reported per item.
 4. **When the nova-cipher sample arrives:** put it in `evidence/fixtures/nova_cipher_sample.json` (throwaway key, expected text; nothing else), then run `uv run pytest evidence --items cipher`. Then also remove the guard case `test_a_missing_cipher_sample_fails_the_evidence_run_and_names_it`, which fails on purpose once the sample exists.
-5. **When the expert decides the Windows service host:** build it under `install/windows/` only, with `sc failure` restart actions, then fill in the install guide's service section.
-6. **When the certificate source arrives:** build HTTPS with the accepted two-server design, and remove the `Server:HttpsPort` refusal in `platform/config.py`.
-7. **After sign-off:** the handover patches are applied (by whoever the expert names), and the portfolio row status changes.
+5. **When the certificate source arrives:** build HTTPS with the accepted two-server design, and remove the `Server:HttpsPort` refusal in `platform/config.py`.
+6. **After sign-off:** the handover patches are applied (by whoever the expert names), and the portfolio row status changes. Then S1 (call summary) starts from the expert's new card and prompt; S0 code is not extended before that.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from pulseiq_agents.api.app import create_app
 from pulseiq_agents.api.request_context import RequestContext
 from pulseiq_agents.api.security import Caller
 from pulseiq_agents.platform.config import Settings
+from pulseiq_agents.platform.errors import SignInTooOldError
 from tests.support import make_services, make_token
 
 
@@ -43,6 +45,10 @@ def client(settings: Settings) -> Iterator[TestClient]:
     async def probe_route(request: ProbeRequest, principal: Caller) -> dict[str, str]:
         return {"user_id": principal.user_id, "tenant_id": principal.tenant_id}
 
+    @probe.post("/api/v1/probe-long-work")
+    async def probe_long_work(request: ProbeRequest, principal: Caller) -> dict[str, str]:
+        raise SignInTooOldError("probe: the token expires too soon")
+
     app.include_router(probe)
     with TestClient(app) as test_client:
         yield test_client
@@ -70,6 +76,66 @@ def test_bad_token_is_401(client: TestClient) -> None:
     response = client.post("/api/v1/probe", json=context(), headers=auth("not.a.token"))
 
     assert response.status_code == 401
+
+
+# --- WWW-Authenticate on every 401 (expert ruling X46) -------------------------------------------
+
+NO_TOKEN = "Bearer"
+TOKEN_REFUSED = 'Bearer error="invalid_token"'
+
+
+def _challenge(response: Any) -> str:
+    assert response.status_code == 401
+    challenges = response.headers.get_list("www-authenticate")
+    assert len(challenges) == 1, challenges
+    assert "error_description" not in response.text
+    return str(challenges[0])
+
+
+def test_no_token_challenges_with_the_bare_scheme(client: TestClient) -> None:
+    assert _challenge(client.post("/api/v1/probe", json=context())) == NO_TOKEN
+
+
+def test_another_scheme_counts_as_no_token(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/probe", json=context(), headers={"Authorization": "Basic cmpoYTpwdw=="}
+    )
+
+    assert _challenge(response) == NO_TOKEN
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "not.a.token",
+        make_token(expires_in=timedelta(minutes=-10)),
+        make_token(audience="another-api"),
+        make_token(issuer="https://someone-else.example"),
+        make_token(kid="unknown-kid"),
+    ],
+    ids=["unreadable", "expired", "wrong-audience", "wrong-issuer", "unknown-kid"],
+)
+def test_a_refused_token_challenges_with_invalid_token_only(client: TestClient, token: str) -> None:
+    response = client.post("/api/v1/probe", json=context(), headers=auth(token))
+
+    assert _challenge(response) == TOKEN_REFUSED
+    assert response.json()["type"] == "about:blank"  # the body is unchanged
+
+
+def test_sign_in_too_old_challenges_with_invalid_token(client: TestClient) -> None:
+    response = client.post("/api/v1/probe-long-work", json=context(), headers=auth())
+
+    assert _challenge(response) == TOKEN_REFUSED
+    assert response.json()["type"] == "urn:nova:pulseiq-agents:sign-in-too-old"
+
+
+def test_no_other_status_carries_a_challenge(client: TestClient) -> None:
+    for response in (
+        client.post("/api/v1/probe", json=context(tenant_id="BTDK"), headers=auth()),  # 403
+        client.post("/api/v1/probe", json=context(made_up_field=1), headers=auth()),  # 400
+        client.post("/api/v1/probe", json=context(), headers=auth()),  # 200
+    ):
+        assert "www-authenticate" not in response.headers, response.status_code
 
 
 def test_valid_token_and_matching_context_is_200(client: TestClient) -> None:

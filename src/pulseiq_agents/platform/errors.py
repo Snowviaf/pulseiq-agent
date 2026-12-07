@@ -62,21 +62,42 @@ class ProblemError(PulseIqError):
         self.headers = dict(headers or {})
 
 
+# WWW-Authenticate on every 401 (expert ruling X46). No token: the bare challenge. A token sent and
+# refused: error="invalid_token", as ASP.NET's JwtBearerHandler sends it. Never error_description:
+# ASP.NET's quotes the token's claim values; this service is stricter on purpose.
+CHALLENGE_NO_TOKEN = "Bearer"  # noqa: S105 - an HTTP challenge, not a secret
+CHALLENGE_TOKEN_REFUSED = 'Bearer error="invalid_token"'  # noqa: S105 - not a secret
+WWW_AUTHENTICATE = "WWW-Authenticate"
+
+
 class NotSignedInError(ProblemError):
-    """No token, or a token that fails any check. Never says which check failed."""
+    """No token, or a token that fails any check. Never says which check failed.
+
+    ``token_sent`` is False only when the request carried no bearer token at all.
+    """
 
     status = 401
     title = "Unauthorized"
     detail = "Sign-in required."
 
+    def __init__(self, log_message: str = "", *, token_sent: bool = True) -> None:
+        challenge = CHALLENGE_TOKEN_REFUSED if token_sent else CHALLENGE_NO_TOKEN
+        super().__init__(log_message, headers={WWW_AUTHENTICATE: challenge})
+
 
 class SignInTooOldError(ProblemError):
-    """The token expires too soon to start long work (the token-lifetime helper)."""
+    """The token expires too soon to start long work (the token-lifetime helper).
+
+    A token was sent and is refused, so the challenge says ``invalid_token``.
+    """
 
     status = 401
     type_uri = _TYPE_PREFIX + "sign-in-too-old"
     title = "Sign-in expires too soon"
     detail = "Your sign-in expires too soon to start this work. Sign in again, then retry."
+
+    def __init__(self, log_message: str = "") -> None:
+        super().__init__(log_message, headers={WWW_AUTHENTICATE: CHALLENGE_TOKEN_REFUSED})
 
 
 class ForbiddenError(ProblemError):

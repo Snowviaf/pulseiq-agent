@@ -5,7 +5,8 @@ FastAPI cannot see three behaviours that live outside the routes, so they are ad
 * the request envelope sets ``X-Correlation-ID`` on every response;
 * errors are ``application/problem+json`` Problem Details (``api/problems.py``), not FastAPI's
   default ``422`` validation error, which this service never sends (a validation error is a 400);
-* the 429 carries ``Retry-After``.
+* the 429 carries ``Retry-After``;
+* the 401 carries ``WWW-Authenticate`` (expert ruling X46).
 
 The hand-written contract (``contract/openapi-pulseiq-agents.yaml``) is the source of truth; this
 document is compared with it by ``tests/test_contract.py`` and ``tools/check_contract.py``.
@@ -26,6 +27,14 @@ _RETRY_AFTER_HEADER = {
     "description": "Seconds until the tenant's next day begins.",
     "required": True,
     "schema": {"type": "integer"},
+}
+_WWW_AUTHENTICATE_HEADER = {
+    "description": (
+        '`Bearer` when no token was sent; `Bearer error="invalid_token"` when a token was sent '
+        "and refused. Never `error_description`."
+    ),
+    "required": True,
+    "schema": {"type": "string"},
 }
 _PROBLEM_DETAILS_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -60,7 +69,7 @@ def install_openapi(app: FastAPI) -> None:
 
 
 def corrected(document: dict[str, Any]) -> dict[str, Any]:
-    """Apply the three corrections listed in the module docstring."""
+    """Apply the corrections listed in the module docstring."""
     for path_item in document.get("paths", {}).values():
         for operation in path_item.values():
             responses = operation.get("responses", {})
@@ -69,6 +78,8 @@ def corrected(document: dict[str, Any]) -> dict[str, Any]:
                 response.setdefault("headers", {})["X-Correlation-ID"] = _CORRELATION_HEADER
                 if status == "429":
                     response["headers"]["Retry-After"] = _RETRY_AFTER_HEADER
+                if status == "401":
+                    response["headers"]["WWW-Authenticate"] = _WWW_AUTHENTICATE_HEADER
     schemas = document.setdefault("components", {}).setdefault("schemas", {})
     schemas.pop("HTTPValidationError", None)
     schemas.pop("ValidationError", None)

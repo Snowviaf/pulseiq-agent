@@ -40,7 +40,7 @@ async def signed_in(
 ) -> Principal:
     """The caller from a valid bearer token, or 401."""
     if credentials is None or not credentials.credentials:
-        raise NotSignedInError("no bearer token")
+        raise NotSignedInError("no bearer token", token_sent=False)
     return await services_of(request).token_validator.validate(credentials.credentials)
 
 

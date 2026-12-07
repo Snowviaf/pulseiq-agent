@@ -1,9 +1,9 @@
 diff --git b/openapi/openapi-pulseiq-agents.yaml b/openapi/openapi-pulseiq-agents.yaml
 new file mode 100644
-index 0000000..d7f9b8a
+index 0000000..26d64ca
 --- /dev/null
 +++ b/openapi/openapi-pulseiq-agents.yaml
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,361 @@
 +openapi: 3.1.0
 +
 +# ─────────────────────────────────────────────────────────────────────────────
@@ -189,7 +189,7 @@ index 0000000..d7f9b8a
 +        '400':
 +          $ref: '_shared/nova-common.yaml#/components/responses/BadRequest'
 +        '401':
-+          $ref: '_shared/nova-common.yaml#/components/responses/Unauthorized'
++          $ref: '#/components/responses/Unauthorized'
 +        '403':
 +          $ref: '_shared/nova-common.yaml#/components/responses/Forbidden'
 +        '429':
@@ -265,6 +265,33 @@ index 0000000..d7f9b8a
 +          description: ISO 4217 code of the cost. Always `USD`.
 +
 +  responses:
++    Unauthorized:
++      description: >-
++        No token, or a token that is missing, expired, wrongly signed or for another issuer or
++        audience; also `urn:nova:pulseiq-agents:sign-in-too-old` when the sign-in expires too
++        soon for long work. The client signs in again. Never returned on an OPTIONS preflight.
++        As Nova's shared Unauthorized response, plus `WWW-Authenticate`.
++      headers:
++        X-Correlation-ID:
++          $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++        WWW-Authenticate:
++          description: >-
++            `Bearer` when no token was sent; `Bearer error="invalid_token"` when a token was
++            sent and refused. Never `error_description`, which could quote the token's claims.
++          required: true
++          schema:
++            type: string
++      content:
++        application/problem+json:
++          schema:
++            $ref: '_shared/nova-common.yaml#/components/schemas/ProblemDetails'
++          example:
++            type: about:blank
++            title: Unauthorized
++            status: 401
++            detail: Sign-in required.
++            correlation_id: 01a24f2b-ce2c-740d-9ad2-09379b3a2890
++
 +    DailyLimitReached:
 +      description: >-
 +        The installation's daily AI cost limit is reached, so no model call was made. `type`

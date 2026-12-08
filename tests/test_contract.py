@@ -16,7 +16,6 @@ import pytest
 from pulseiq_agents.api.app import create_app
 from pulseiq_agents.platform.config import Settings
 from tests.contract_summary import (
-    NOT_BUILT_YET,
     differences,
     load_yaml,
     summarise,
@@ -57,10 +56,10 @@ def test_an_operation_cannot_stay_on_the_not_built_yet_list_once_built(settings:
     shared = load_yaml(SHARED)
     contract = summarise(load_yaml(CONTRACT), shared)
     generated = summarise(_generated(settings), None)
-    listed = sorted(NOT_BUILT_YET)[0]
-    generated[listed] = contract[listed]
+    listed = "POST /api/v1/call-summary/calls/status"
+    assert listed in generated  # built
 
-    _, problems = without_not_built_yet(contract, generated)
+    _, problems = without_not_built_yet(contract, generated, frozenset({listed}))
 
     assert problems == [f"/{listed}: listed as not built yet, but the route exists"]
 

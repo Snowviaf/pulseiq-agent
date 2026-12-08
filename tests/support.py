@@ -16,6 +16,7 @@ from opentelemetry import trace
 from pulseiq_agents.platform.auth.jwks import JwksCache
 from pulseiq_agents.platform.auth.tokens import TokenValidator
 from pulseiq_agents.platform.config import Settings
+from pulseiq_agents.platform.crm import CrmClient
 from pulseiq_agents.platform.db.register import RunRegister, SummaryRegister
 from pulseiq_agents.platform.gateway.gateway import ModelGateway
 from pulseiq_agents.platform.purge import RetentionPurger
@@ -108,6 +109,7 @@ def make_services(
     store: InMemoryRunStore | None = None,
     model: ScriptedModel | None = None,
     summary_store: InMemorySummaryStore | None = None,
+    crm: CrmClient | None = None,
 ) -> Services:
     common_ux = common_ux or FakeCommonUx()
     clock = clock or SettableClock()
@@ -141,4 +143,5 @@ def make_services(
         summary_register=summaries,
         purger=purger,
         gateway=gateway,
+        crm=crm,
     )

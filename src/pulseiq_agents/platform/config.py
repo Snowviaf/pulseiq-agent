@@ -223,6 +223,37 @@ class ServerSettings(_Section):
         return value
 
 
+class CallSummarySettings(_Section):
+    """``CallSummary``: the My calls screen and Agent 1 (technical notes v0.4, section 10).
+
+    Off by default: a box without the S1 database script and the CRM reads keeps working.
+    """
+
+    summaries_enabled: bool = False
+    default_range_days: int = Field(default=7, ge=1, le=366)
+    max_range_days: int = Field(default=31, ge=1, le=366)
+    default_page_size: int = Field(default=25, ge=1, le=500)
+    in_progress_refresh_seconds: int = Field(default=20, ge=5, le=3600)
+    poll_window_minutes: int = Field(default=30, ge=1, le=1440)
+    """How long a user may poll a call they opened or started (X58)."""
+    poll_record_size: int = Field(default=10_000, ge=100, le=1_000_000)
+    """At most this many (user, call) entries are remembered for polling; the oldest go first."""
+    claim_timeout_minutes: int = Field(default=10, ge=1, le=1440)
+    job_attempts: int = Field(default=3, ge=1, le=20)
+    """The pipeline command answers "failed, retryable" below this many attempts (X64)."""
+    short_call_words: int = Field(default=40, ge=0, le=10_000)
+    max_running_summaries: int = Field(default=4, ge=1, le=64)
+    """Summarise now: at most this many summaries run at once in the service (X71)."""
+    section_titles: dict[str, str] = Field(default_factory=dict)
+    """Section code to title. A code not listed shows the release's default title."""
+
+    @model_validator(mode="after")
+    def _ranges_agree(self) -> Self:
+        if self.default_range_days > self.max_range_days:
+            raise ValueError("DefaultRangeDays may not exceed MaxRangeDays")
+        return self
+
+
 class Settings(_Section):
     """All configuration of the service."""
 
@@ -233,11 +264,32 @@ class Settings(_Section):
     database: DatabaseSettings
     model: ModelSettings
     service_identity: ServiceIdentitySettings
+    call_summary: CallSummarySettings = CallSummarySettings()
     tenant: TenantSettings = TenantSettings()
     retention: RetentionSettings = RetentionSettings()
     logging: LoggingSettings = LoggingSettings()
     open_telemetry: OpenTelemetrySettings = OpenTelemetrySettings()
     server: ServerSettings = ServerSettings()
+
+    @model_validator(mode="after")
+    def _call_summary_can_run(self) -> Self:
+        """With summaries on: a claim must outlive one model call (X71), and Live mode needs
+        Nova.CRM.Api's address."""
+        if not self.call_summary.summaries_enabled:
+            return self
+        claim_seconds = self.call_summary.claim_timeout_minutes * 60
+        if claim_seconds <= self.model.timeout_seconds + 60:
+            raise ValueError(
+                f"CallSummary:ClaimTimeoutMinutes ({self.call_summary.claim_timeout_minutes}) must "
+                f"be more than Model:TimeoutSeconds ({self.model.timeout_seconds:g}) plus 60 "
+                "seconds, or a summary still running could be claimed a second time"
+            )
+        if self.crm_service.mode == "Live" and self.crm_service.base_url is None:
+            raise ValueError(
+                "CrmService:BaseUrl is required when CallSummary:SummariesEnabled is true and "
+                "CrmService:Mode is Live"
+            )
+        return self
 
 
 def load_settings(settings_file: Path, environment: Mapping[str, str]) -> Settings:

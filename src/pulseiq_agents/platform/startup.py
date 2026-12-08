@@ -14,6 +14,7 @@ from pulseiq_agents.platform.auth.jwks import JwksCache
 from pulseiq_agents.platform.auth.tokens import TokenValidator
 from pulseiq_agents.platform.clock import utc_now
 from pulseiq_agents.platform.config import SETTINGS_FILE_NAME, load_settings
+from pulseiq_agents.platform.crm import build_crm_client
 from pulseiq_agents.platform.db.register import (
     RunRegister,
     SummaryRegister,
@@ -71,6 +72,11 @@ def build_services(
         telemetry.tracer,
         utc_now,
     )
+    crm = (
+        build_crm_client(settings.crm_service, http_client)
+        if settings.call_summary.summaries_enabled
+        else None
+    )
     return Services(
         settings=settings,
         telemetry=telemetry,
@@ -82,4 +88,5 @@ def build_services(
         summary_register=summaries,
         purger=purger,
         gateway=gateway,
+        crm=crm,
     )

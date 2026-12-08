@@ -119,6 +119,7 @@ async def _handle_problem_error(_request: Request, error: Exception) -> JSONResp
         type_uri=error.type_uri,
         title=error.title,
         detail=error.detail,
+        errors=error.errors,
         headers=error.headers,
     )
 

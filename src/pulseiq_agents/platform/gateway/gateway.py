@@ -219,6 +219,19 @@ class ModelGateway:
                 duration_ms=duration_ms,
             )
 
+    async def refuse_if_daily_limit_reached(self, ai_agent_code: str, context: RunContext) -> None:
+        """The daily-limit check that :meth:`call` makes first, for work that must refuse before
+        it starts (Summarise now answers 429 before it claims anything). No model call."""
+        check = ModelCall(
+            ai_agent_code=ai_agent_code,
+            ai_agent_version="",
+            prompt_version="",
+            instructions="",
+            user_prompt="",
+            max_output_tokens=1,
+        )
+        await self._refuse_if_daily_limit_reached(check, context)
+
     async def _refuse_if_daily_limit_reached(self, call: ModelCall, context: RunContext) -> None:
         day_start = start_of_tenant_day(self._clock(), self._tenant.time_zone_id)
         spent = await self._register.cost_since(day_start)

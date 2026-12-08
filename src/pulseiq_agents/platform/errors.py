@@ -54,12 +54,20 @@ class ProblemError(PulseIqError):
     title: ClassVar[str] = "Internal Server Error"
     detail: ClassVar[str] = "An unexpected error occurred."
 
-    def __init__(self, log_message: str = "", *, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        log_message: str = "",
+        *,
+        headers: dict[str, str] | None = None,
+        errors: dict[str, list[str]] | None = None,
+    ) -> None:
         """``log_message`` is for the log only; it is never sent to the caller. ``headers`` are
-        added to the response (for example ``Retry-After``)."""
+        added to the response (for example ``Retry-After``). ``errors`` are field-level messages
+        (a 400), written by this service, never echoing a value sent."""
         super().__init__(log_message or self.title)
         self.log_message = log_message or self.title
         self.headers = dict(headers or {})
+        self.errors = errors
 
 
 # WWW-Authenticate on every 401 (expert ruling X46). No token: the bare challenge. A token sent and
@@ -163,3 +171,54 @@ class ModelReplyUnusableError(ModelCallError):
         "The AI model's reply could not be used. Please try again; "
         "if it keeps happening, tell your administrator."
     )
+
+
+# --- Call summary (M1-S1) -----------------------------------------------------------------------
+
+
+class FieldsInvalidError(ProblemError):
+    """A 400 found after body validation (a date range, a filter value, a blank branch)."""
+
+    status = 400
+    title = "Validation failed"
+    detail = "One or more fields are invalid."
+
+    def __init__(self, errors: dict[str, list[str]], log_message: str = "") -> None:
+        super().__init__(log_message or "invalid: " + ",".join(sorted(errors)), errors=errors)
+
+
+class NotFoundError(ProblemError):
+    """404, one wording for every case: not the caller's call, no such call, summaries off."""
+
+    status = 404
+    title = "Not found"
+    detail = "Not found."
+
+
+class SummaryNotStartableError(ProblemError):
+    """409: already being summarised, already summarised, or the text is no longer available."""
+
+    status = 409
+    type_uri = _TYPE_PREFIX + "summary-not-startable"
+    title = "This call cannot be summarised now"
+    detail = "This call cannot be summarised now. Open it again to see where it stands."
+
+
+class CallsUnavailableError(ProblemError):
+    """502: Nova.CRM.Api could not be reached, timed out or failed (expert ruling X67)."""
+
+    status = 502
+    type_uri = _TYPE_PREFIX + "crm-unavailable"
+    title = "Calls cannot be loaded just now"
+    detail = "The call records could not be reached. Try again shortly."
+
+
+class TooManyRequestsError(ProblemError):
+    """429 passed on from Nova.CRM.Api, with its ``Retry-After`` (X67)."""
+
+    status = 429
+    title = "Too Many Requests"
+    detail = "Too many requests. Please try again shortly."
+
+    def __init__(self, retry_after_seconds: int, log_message: str = "") -> None:
+        super().__init__(log_message, headers={"Retry-After": str(retry_after_seconds)})

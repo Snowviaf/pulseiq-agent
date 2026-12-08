@@ -4,6 +4,7 @@
     pulseiq-agents run diagnostics       one model check as a scheduled program (caller "job")
     pulseiq-agents run call-summary      summarise one transcript read from standard input (the
                                          pipeline's step 3; exit codes in cli/call_summary.py)
+    pulseiq-agents golden-set            score the call summary agent on the golden set (STUK)
     pulseiq-agents purge                 delete run rows older than Retention:RunDays now
     pulseiq-agents migrate               apply this service's scripts (Postgres and MariaDB only)
 
@@ -25,6 +26,7 @@ import uvicorn
 
 from pulseiq_agents.agents import diagnostics
 from pulseiq_agents.api.app import create_app
+from pulseiq_agents.cli import golden_set
 from pulseiq_agents.cli.call_summary import run_call_summary
 from pulseiq_agents.platform.config import SERVICE_NAME, SETTINGS_FILE_NAME, load_settings
 from pulseiq_agents.platform.db.migrate import migration_runner, run_migrations
@@ -65,6 +67,15 @@ def _parser() -> argparse.ArgumentParser:
         help="the agent to run; call-summary reads its transcript as JSON on standard input",
     )
     run.set_defaults(handler=_run_agent)
+
+    golden = commands.add_parser(
+        "golden-set", help="run the call summary agent over the golden set and report the scores"
+    )
+    golden.add_argument(
+        "--folder", type=Path, default=None, help="default: CallSummary:GoldenSetFolder"
+    )
+    golden.add_argument("--report", type=Path, default=None, help="also write the report as JSON")
+    golden.set_defaults(handler=_golden_set)
 
     purge = commands.add_parser("purge", help="delete run rows older than Retention:RunDays now")
     purge.set_defaults(handler=_purge)
@@ -141,6 +152,28 @@ async def _run_call_summary(services: Services) -> int:
         return await run_call_summary(services, sys.stdin.buffer)
     finally:
         await services.close()
+
+
+def _golden_set(arguments: argparse.Namespace) -> int:
+    services = build_services(arguments.settings)
+    configured = services.settings.call_summary.golden_set_folder
+    folder = arguments.folder or (Path(configured) if configured else None)
+    try:
+        if folder is None or not folder.is_dir() or not golden_set.golden_files(folder):
+            print(
+                "No golden set: set CallSummary:GoldenSetFolder or --folder to a folder of "
+                "JSON files.",
+                file=sys.stderr,
+            )
+            return EXIT_FAILED
+        report = asyncio.run(golden_set.run_golden_set(services, folder))
+    finally:
+        asyncio.run(services.close())
+        services.purger.wait(timeout_seconds=300)
+    golden_set.print_report(report)
+    if arguments.report is not None:
+        golden_set.write_report(report, arguments.report)
+    return EXIT_OK if report.summarised else EXIT_FAILED
 
 
 def _purge(arguments: argparse.Namespace) -> int:

@@ -246,6 +246,8 @@ class CallSummarySettings(_Section):
     """Summarise now: at most this many summaries run at once in the service (X71)."""
     section_titles: dict[str, str] = Field(default_factory=dict)
     """Section code to title. A code not listed shows the release's default title."""
+    golden_set_folder: str | None = None
+    """The golden set's folder on STUK, for ``pulseiq-agents golden-set`` (X72)."""
 
     @model_validator(mode="after")
     def _ranges_agree(self) -> Self:

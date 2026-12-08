@@ -1,5 +1,5 @@
 diff --git a/dev-tools/naming-registry.sql b/dev-tools/naming-registry.sql
-index 0bc3950..6f06d84 100644
+index 0bc3950..336bf20 100644
 --- a/dev-tools/naming-registry.sql
 +++ b/dev-tools/naming-registry.sql
 @@ -480,7 +480,7 @@ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
@@ -11,7 +11,7 @@ index 0bc3950..6f06d84 100644
     (250, 'request_body',                 'Raw inbound request body for a logged BRCM request. Captured only when the Brcm:LogPayloads opsettings toggle is enabled'),
     (251, 'response_body',                'Raw outbound response body for a logged BRCM request. Captured only when the Brcm:LogPayloads opsettings toggle is enabled'),
     (252, 'received_on',                  'UTC timestamp when an inbound BRCM request was received — audit column on the append-only brcm_message_log'),
-@@ -2634,3 +2634,27 @@ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
+@@ -2634,3 +2634,28 @@ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
      (1231, 'up_ai_ind', 'RAW passthrough copy of presets TransferMaster.UpAIInd on transfer_cache (V012, T27 ruling A), emitted by the candidate SP as part of tm.* and never filtered, joined or given Nova meaning. The name follows the legacy column, not Nova conventions. bit NOT NULL DEFAULT 0, as at source. Legacy _ind name, kept; not a precedent'),
      (1232, 'amended_on', 'RAW passthrough copy of presets TransferMaster.AmendedOn on transfer_cache (V012, T27 ruling A), emitted by the candidate SP as part of tm.* and never filtered, joined or given Nova meaning. The name follows the legacy column, not Nova conventions. datetime2(3). Also the first input of source_modified_on'),
      (1233, 'approve_ind', 'RAW passthrough copy of presets TransferMaster.ApproveInd on transfer_cache (V012, T27 ruling A), emitted by the candidate SP as part of tm.* and never filtered, joined or given Nova meaning. The name follows the legacy column, not Nova conventions. bit NULL. Legacy _ind name, kept; not a precedent');
@@ -20,7 +20,8 @@ index 0bc3950..6f06d84 100644
 +-- One new table in the PulseIQ store (nova_pulseiq), owned by the Python service pulseiq-agents,
 +-- and the column names it adds. Names agreed by the pulseiq-platform expert (reply to Stage 0, Q20).
 +-- ai_agent_code, not agent_code: agent_code (registered) is the travel agent on a booking.
-+-- Ids are PROVISIONAL: the next free ones on 7 Dec 2026 (highest then: table 243, column 1233).
++-- Ids are PROVISIONAL: the next free ones on 8 Dec 2026 (highest then: table 243, column 1233;
++-- column 1234 is held for the Call Type Register's view_source_code, ruling X61).
 +-- The registry changes daily: whoever applies this patch runs git apply --check first
 +-- and renumbers the ids if needed.
 +-- The migration journal migration_journal_pulseiq_agents is not registered, as no service journal is.
@@ -29,13 +30,13 @@ index 0bc3950..6f06d84 100644
 +    (244, 'pulseiq_agents_run', 'pqar', NULL, '[nova_pulseiq] pulseiq-agents run register: one row per AI model call made through the model gateway (agent, versions, model, caller, outcome, tokens, cost, correlation id). Never holds prompt text or a model reply. Purged after Retention:RunDays (default 400)', 'tenant_tiered');
 +
 +INSERT INTO nova_db_column (id, canonical_name, description) VALUES
-+    (1234, 'ai_agent_code',            'Code of an AI agent in the pulseiq-agents framework (e.g. diagnostics, call_summary). Lower case, unique, varchar(50). NOT agent_code, which is the travel agent on a booking'),
-+    (1235, 'ai_agent_version',         'Code version of the AI agent that made a run (e.g. 1.0.0), varchar(20). Changes when the agent''s logic changes'),
-+    (1236, 'prompt_version',           'Version of the prompt files an AI agent used for a run (e.g. v1), varchar(20). A prompt change is a new version folder'),
-+    (1237, 'model_name',               'Name of the AI model called (e.g. claude-opus-5-5), as configured per installation, varchar(100)'),
-+    (1238, 'caller_code',              'Who started an AI agent run: api (a signed-in user through the API) or job (a scheduled program, user AICALLPIPE), varchar(10)'),
-+    (1239, 'failure_class_code',       'Why an AI model call failed: llm_provider, credential, limit or logic; NULL when it succeeded, varchar(20)'),
-+    (1240, 'input_token_count',        'Tokens sent to the AI model in one call, as the provider reports them (cached tokens included), int'),
-+    (1241, 'output_token_count',       'Tokens the AI model produced in one call, as the provider reports them, int'),
-+    (1242, 'model_cost_amount',        'Cost of one AI model call, from token counts and the prices in configuration, decimal(18,6). Always with model_cost_currency_code'),
-+    (1243, 'model_cost_currency_code', 'ISO 4217 currency of model_cost_amount (USD), varchar(3)');
++    (1235, 'ai_agent_code',            'Code of an AI agent in the pulseiq-agents framework (e.g. diagnostics, call_summary). Lower case, unique, varchar(50). NOT agent_code, which is the travel agent on a booking'),
++    (1236, 'ai_agent_version',         'Code version of the AI agent that made a run (e.g. 1.0.0), varchar(20). Changes when the agent''s logic changes'),
++    (1237, 'prompt_version',           'Version of the prompt files an AI agent used for a run (e.g. v1), varchar(20). A prompt change is a new version folder'),
++    (1238, 'model_name',               'Name of the AI model called (e.g. claude-opus-5-5), as configured per installation, varchar(100)'),
++    (1239, 'caller_code',              'Who started an AI agent run: api (a signed-in user through the API) or job (a scheduled program, user AICALLPIPE), varchar(10)'),
++    (1240, 'failure_class_code',       'Why an AI model call failed: llm_provider, credential, limit or logic; NULL when it succeeded, varchar(20)'),
++    (1241, 'input_token_count',        'Tokens sent to the AI model in one call, as the provider reports them (cached tokens included), int'),
++    (1242, 'output_token_count',       'Tokens the AI model produced in one call, as the provider reports them, int'),
++    (1243, 'model_cost_amount',        'Cost of one AI model call, from token counts and the prices in configuration, decimal(18,6). Always with model_cost_currency_code'),
++    (1244, 'model_cost_currency_code', 'ISO 4217 currency of model_cost_amount (USD), varchar(3)');

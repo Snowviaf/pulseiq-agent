@@ -104,7 +104,7 @@ b331431 M1-S0: report to the expert
 **Start-up time** (accepted, no change now): process start to `/health` 200 is 8.4 to 9.5 s warm, 17.6 s cold. Imports about 5.5 to 6.6 s (the `anthropic` library about 3 s, `pydantic_ai` about 1.2 s); the failed CommonUX key fetch about 2.3 s; the database check about 0.1 s. Loading the provider library only when first needed is **noted for after S0**; do not do it in S0.
 
 **Handover patches:**
-- **Patch 04 renumbered (X56, committed):** table **244**, columns **1234 to 1243**; the old ids (242, 1199 to 1208) were taken by novadhruv `f78c582f`. The patch comment says the ids are **provisional**: whoever applies it after sign-off runs `git apply --check` first and renumbers if needed. All five patches passed `git apply --check` against novadhruv `eb5bc5a6` on 7 Dec.
+- **Patch 04 renumbered (X56, then X61 on 8 Dec):** table **244**, columns **1235 to 1244** (1234 is the CRM's `view_source_code`); the old ids (242, 1199 to 1208) were taken by novadhruv `f78c582f`. The patch comment says the ids are **provisional**: whoever applies it after sign-off runs `git apply --check` first and renumbers if needed. All five patches passed `git apply --check` against novadhruv `eb5bc5a6` on 7 Dec.
 - Patch 03's status cell is out of date; it is rewritten at sign-off. Patches 01 and 05 are still right; 02 was refreshed (X51).
 
 **Still held by the expert:** HTTPS. The two-server design is **accepted**: two `uvicorn.Server` objects over one app on one loop, the second with `lifespan="off"`. Build it when the expert sends the certificate source.
@@ -187,6 +187,7 @@ b331431 M1-S0: report to the expert
 - **X53.** Local trial of card checks 1 and 3 on a developer machine is **interim** evidence; DevOps still run checks 1 to 3 on STUK staging. A machine-wide `ENCRYPTION_KEY` was seen by the service **without a reboot** here.
 - **X54.** Restart **10 s after every failure** (`RESTART_DELAYS_MS = (10_000, 10_000, 10_000)`; reset period 86400 s). Windows applies the last listed action to every later failure, so a growing delay broke check 3 after earlier failures. A wrong setting or a database that is down means a retry every 10 s: accepted. Install guide: a wrong database password may lock a login with a lockout policy, so stop the service before fixing it; after a server restart the service may fail a few times until the database is up, then starts by itself.
 - **X56.** Patch 04 renumbered to table 244 and columns 1234 to 1243; ids are provisional (see "Handover patches").
+- **X61 (8 Dec).** Column 1234 goes to the CRM's `view_source_code`; patch 04 moves to columns 1235 to 1244; S1 starts at table 245 and column 1245. Still provisional.
 - **X55.** Card check 3 is read as **"answering again within a minute"**. `check-service.ps1 -EndProcess` polls until `/health` answers 200 (or 90 s), prints both times, and passes only if `/health` answered in under 60 s. pywin32 reports Running before our code starts, so the state alone does not count. Health calls go to `127.0.0.1` with a 5 s timeout: a refused call takes about 2 s on Windows, and with a 2 s timeout the calls kept failing after the API was up.
 
 ---

@@ -76,6 +76,29 @@ class CommonUxServiceSettings(_Section):
         return value.rstrip("/")
 
 
+class CrmServiceSettings(_Section):
+    """``CrmService``: Nova.CRM.Api, for the call summary's two reads (CRM contract 0.6.1).
+
+    ``Mode`` ``Live`` calls ``BaseUrl``; ``Fake`` answers made-up calls from memory, for a
+    developer's machine or a mock box (technical notes v0.4, section 2). ``BaseUrl`` is needed
+    only in ``Live`` mode when call summaries are switched on; the key follows the ports
+    register's ``<Service>:BaseUrl`` form (``service-ports-and-internal-urls.md``, "Adding a hop").
+    """
+
+    mode: Literal["Live", "Fake"] = "Live"
+    base_url: str | None = None
+    timeout_seconds: float = Field(default=15, gt=0, le=120)
+
+    @field_validator("base_url")
+    @classmethod
+    def _must_be_http(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("must start with http:// or https://")
+        return value.rstrip("/")
+
+
 class CorsSettings(_Section):
     """``Cors``. Exact origins plus https origins under the listed domains."""
 
@@ -199,6 +222,7 @@ class Settings(_Section):
 
     jwt: JwtSettings
     common_ux_service: CommonUxServiceSettings
+    crm_service: CrmServiceSettings = CrmServiceSettings()
     cors: CorsSettings
     database: DatabaseSettings
     model: ModelSettings

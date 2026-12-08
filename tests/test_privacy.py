@@ -11,10 +11,8 @@ from __future__ import annotations
 
 import io
 import logging
-from collections.abc import Iterator
 from typing import Any
 
-import pytest
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -24,7 +22,6 @@ from pydantic_ai.exceptions import ContentFilterError
 from pulseiq_agents.agents.diagnostics import DEFINITION
 from pulseiq_agents.api.app import create_app
 from pulseiq_agents.platform.config import Settings
-from pulseiq_agents.platform.logs import JsonLineFormatter
 from tests.models import REPLY_TEXT, ScriptedModel
 from tests.support import make_services, make_token
 
@@ -37,26 +34,6 @@ BODY: dict[str, Any] = {
     "browser_timezone": "Europe/London",
     "ip_address": None,
 }
-
-
-@pytest.fixture
-def captured_logs() -> Iterator[io.StringIO]:
-    stream = io.StringIO()
-    handler = logging.StreamHandler(stream)
-    handler.setFormatter(JsonLineFormatter())
-    root = logging.getLogger()
-    previous_level = root.level
-    root.addHandler(handler)
-    root.setLevel(logging.DEBUG)
-    library_levels = {}
-    for name in ("httpx", "httpcore", "anthropic", "pydantic_ai"):
-        library_levels[name] = logging.getLogger(name).level
-        logging.getLogger(name).setLevel(logging.DEBUG)
-    yield stream
-    root.removeHandler(handler)
-    root.setLevel(previous_level)
-    for name, level in library_levels.items():
-        logging.getLogger(name).setLevel(level)
 
 
 def _span_text(exporter: InMemorySpanExporter) -> str:

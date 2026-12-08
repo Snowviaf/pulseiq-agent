@@ -1088,7 +1088,7 @@ components:
           type: string
           description: >-
             Open string. First release: `quote_not_found`, `unclear_audio`,
-            `ambiguous_value`, `short_call`, `language_not_english`.
+            `ambiguous_value`, `needs_checking`, `short_call`, `language_not_english`.
         section_code:
           type: [string, 'null']
           description: The section it is about; null when it is about the whole summary.

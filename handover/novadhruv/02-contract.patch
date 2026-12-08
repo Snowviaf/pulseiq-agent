@@ -1,6 +1,6 @@
 diff --git b/openapi/openapi-pulseiq-agents.yaml b/openapi/openapi-pulseiq-agents.yaml
 new file mode 100644
-index 0000000..e099318
+index 0000000..d423ab6
 --- /dev/null
 +++ b/openapi/openapi-pulseiq-agents.yaml
 @@ -0,0 +1,1345 @@
@@ -1094,7 +1094,7 @@ index 0000000..e099318
 +          type: string
 +          description: >-
 +            Open string. First release: `quote_not_found`, `unclear_audio`,
-+            `ambiguous_value`, `short_call`, `language_not_english`.
++            `ambiguous_value`, `needs_checking`, `short_call`, `language_not_english`.
 +        section_code:
 +          type: [string, 'null']
 +          description: The section it is about; null when it is about the whole summary.

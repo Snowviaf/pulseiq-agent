@@ -7,14 +7,16 @@ One JSON file per call, in a folder on STUK named by ``CallSummary:GoldenSetFold
       "transcript_id": "<uuid>",
       "text": "<the transcript, as stored>",
       "language_code": "en",
+      "call_date": "2026-11-20",
       "reference": {
         "sections": {"customer_intent": "mentioned", "budget": "not_mentioned"}
       }
     }
 
-``reference.sections`` gives, per section code, whether the call covered it. A section the file
-leaves out is not scored for that call. Further keys in ``reference`` (the reference wording, for
-the AI team's own reading) are allowed and ignored here.
+``call_date`` (``YYYY-MM-DD``, as the pipeline gives it, X85) may be null or absent; with it the
+run sees each call as the live paths do. ``reference.sections`` gives, per section code, whether
+the call covered it. A section the file leaves out is not scored for that call. Further keys in
+``reference`` (the reference wording, for the AI team's own reading) are allowed and ignored here.
 
 Per section the score is:
 
@@ -29,12 +31,13 @@ The report holds these numbers and counts only: no words from any call.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from pulseiq_agents.agents.call_summary.models import StoredSummary
+from pulseiq_agents.agents.call_summary.models import StoredSummary, strict_call_date
 from pulseiq_agents.agents.call_summary.sections import SECTION_CODES
 
 
@@ -52,7 +55,10 @@ class GoldenCall(BaseModel):
     transcript_id: UUID
     text: str = Field(min_length=1)
     language_code: str | None = None
+    call_date: date | None = None
     reference: GoldenReference
+
+    _call_date_form = field_validator("call_date", mode="before")(strict_call_date)
 
     def __repr__(self) -> str:
         return f"GoldenCall(transcript_id={self.transcript_id})"

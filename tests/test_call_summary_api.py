@@ -421,7 +421,7 @@ def test_a_ready_summary_has_evidence_positions_in_the_browsers_terms(world: Wor
     )
     assert evidence["start_offset"] == TEXT.index("we were") + 1  # after the emoji
     assert summary["run"]["caller_code"] == "api"
-    assert summary["run"]["prompt_version"] == "v1"
+    assert summary["run"]["prompt_version"] == "v2"
     assert summary["run"]["summarised_on"].endswith("Z")
     budget = next(s for s in summary["sections"] if s["section_code"] == "budget")
     assert budget["items"][0]["low_confidence_ind"] is True

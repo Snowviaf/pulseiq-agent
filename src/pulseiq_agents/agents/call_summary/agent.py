@@ -3,7 +3,8 @@ that were said (technical notes v0.4, section 5).
 
 1. Count the words (:func:`~pulseiq_agents.agents.call_summary.text.count_words`, both paths, X70).
    Under the limit: no model call, a "too short" summary (expert default X7).
-2. Otherwise one model call through the gateway, prompt v1, the transcript fenced as data.
+2. Otherwise one model call through the gateway, prompt v2 (X84 to X86), the transcript fenced
+   as data, with the call date and the company name before it. Prompt v1 stays in the package.
 3. Parse the reply as JSON of the shape the prompt gives. Not usable: ``ModelReplyUnusableError``
    (failure class ``logic``). The gateway has already written a ``succeeded`` run row: the call
    was made and billed (X65).
@@ -12,6 +13,8 @@ that were said (technical notes v0.4, section 5).
    ``low_confidence_ind`` and its section gets a ``quote_not_found`` warning.
 5. Sections in the release's order; a section with no items is ``not_mentioned`` whatever the
    model said; unknown sections are dropped. A language other than English adds a warning.
+6. Typed values (``holiday_enquiry``, party, travel dates, budget) are kept only when each has
+   the agreed shape; they stay in ``summary_json`` and are not on the wire.
 
 Two callers use it unchanged: ``callSummarySummarise`` (caller ``api``) and
 ``pulseiq-agents run call-summary`` (caller ``job``).
@@ -22,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import date
 
 from pydantic import ValidationError
 
@@ -50,8 +54,8 @@ from pulseiq_agents.platform.run_context import ModelCall, RunContext
 
 DEFINITION = AgentDefinition(
     code="call_summary",
-    version="1.0.0",
-    prompt_version="v1",
+    version="1.1.0",
+    prompt_version="v2",
     package="pulseiq_agents.agents.call_summary",
 )
 
@@ -62,6 +66,8 @@ MAX_QUOTES_PER_ITEM = 3
 HEADLINE_LENGTH = 200
 FENCE = "<<<TRANSCRIPT>>>"
 """Marks the start and end of the transcript in the prompt. Removed from the text if it occurs."""
+NOT_GIVEN = "not given"
+"""What the prompt says for a call date or company name that is not known."""
 
 _log = logging.getLogger(__name__)
 _JSON_BLOCK = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
@@ -85,7 +91,7 @@ async def run(agent_input: CallSummaryInput, context: RunContext) -> CallSummary
             ai_agent_version=DEFINITION.version,
             prompt_version=DEFINITION.prompt_version,
             instructions=DEFINITION.prompt("instructions.md"),
-            user_prompt=user_prompt(text),
+            user_prompt=user_prompt(text, agent_input.call_date, agent_input.company_name),
             max_output_tokens=MAX_OUTPUT_TOKENS,
             effort="medium",
         ),
@@ -107,10 +113,27 @@ async def run(agent_input: CallSummaryInput, context: RunContext) -> CallSummary
     )
 
 
-def user_prompt(transcript_text: str) -> str:
-    """The user prompt: the template with the transcript between the fences, as data."""
-    template = DEFINITION.prompt("user.md")
-    return template.replace("{transcript}", transcript_text.replace(FENCE, " "))
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+"""English names, not the machine's locale's."""
+_PLACEHOLDER = re.compile(r"\{(call_date|company_name|transcript)\}")
+
+
+def user_prompt(
+    transcript_text: str, call_date: date | None = None, company_name: str | None = None
+) -> str:
+    """The user prompt: the call date (with its weekday, which the model need not work out),
+    the company name, and the transcript between the fences, as data.
+    One pass over the template: nothing put in is itself searched for placeholders."""
+    values = {
+        "call_date": (
+            NOT_GIVEN
+            if call_date is None
+            else f"{call_date.isoformat()} ({_WEEKDAYS[call_date.weekday()]})"
+        ),
+        "company_name": (company_name or NOT_GIVEN).replace(FENCE, " "),
+        "transcript": transcript_text.replace(FENCE, " "),
+    }
+    return _PLACEHOLDER.sub(lambda match: values[match.group(1)], DEFINITION.prompt("user.md"))
 
 
 def short_call_summary(language_code: str | None) -> StoredSummary:
@@ -251,6 +274,10 @@ def _language_warning(language_code: str | None) -> list[StoredWarning]:
 def _typed_values(reply: ModelReply) -> TypedValues:
     """Each typed value kept only if it has the agreed shape; a bad one is dropped, not fatal."""
     values: dict[str, object] = {}
+    if isinstance(reply.holiday_enquiry, bool):
+        values["holiday_enquiry"] = reply.holiday_enquiry
+    elif reply.holiday_enquiry is not None:
+        _log.info("Call summary typed value dropped", extra={"typed_value": "holiday_enquiry"})
     for name, model in (("party", Party), ("travel_dates", TravelDates), ("budget", Budget)):
         raw = getattr(reply, name)
         if raw is None:

@@ -258,7 +258,7 @@ def test_the_run_and_hash_are_reported() -> None:
     output, gateway = _summarise(REPLY)
 
     assert output.run is not None
-    assert (output.run.model_name, output.run.prompt_version) == ("claude-opus-5-5", "v1")
+    assert (output.run.model_name, output.run.prompt_version) == ("claude-opus-5-5", "v2")
     assert output.content_hash == content_hash(TEXT)
     assert output.word_count == count_words(TEXT)
     assert gateway.calls[0].ai_agent_code == "call_summary"
@@ -425,8 +425,8 @@ def test_no_client_words_reach_the_log(captured_logs: io.StringIO) -> None:
 def test_the_agent_identity() -> None:
     assert (DEFINITION.code, DEFINITION.version, DEFINITION.prompt_version) == (
         "call_summary",
-        "1.0.0",
-        "v1",
+        "1.1.0",
+        "v2",
     )
 
 

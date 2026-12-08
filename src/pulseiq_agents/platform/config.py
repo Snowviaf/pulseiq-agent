@@ -248,6 +248,18 @@ class CallSummarySettings(_Section):
     """Section code to title. A code not listed shows the release's default title."""
     golden_set_folder: str | None = None
     """The golden set's folder on STUK, for ``pulseiq-agents golden-set`` (X72)."""
+    company_name: str | None = Field(default=None, max_length=100)
+    """The installation's company name, as it should be spelled in headlines and items even when
+    a transcript misspells it (X86). Quotes are never changed. Blank means not set."""
+
+    @field_validator("company_name")
+    @classmethod
+    def _one_plain_line(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        if any(not character.isprintable() for character in value):
+            raise ValueError("CompanyName must be one line of plain text")
+        return value.strip()
 
     @model_validator(mode="after")
     def _ranges_agree(self) -> Self:

@@ -28,6 +28,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from pulseiq_agents.agents.call_summary import DEFINITION, CallSummaryInput, workflow
 from pulseiq_agents.agents.call_summary import presentation as wire
+from pulseiq_agents.agents.call_summary.models import date_part
 from pulseiq_agents.api.background import BackgroundSummaries
 from pulseiq_agents.api.poll_record import PollRecord
 from pulseiq_agents.api.request_context import RequestContext
@@ -561,6 +562,8 @@ async def summarise(body: CallRequest, principal: Caller, request: Request) -> S
     agent_input = CallSummaryInput(
         transcript_text=transcript.body,
         language_code=transcript.language_code,
+        call_date=date_part(transcript.call.called_on),
+        company_name=settings.company_name,
         short_call_word_limit=settings.short_call_words,
     )
     background.start(

@@ -8,11 +8,14 @@ NovaDhruv API: the pipeline hands in the text.
 Input, on standard input only (never the command line, which shows in the process list, and never
 a file left on disk), one JSON object, UTF-8::
 
-    {"transcript_id": "<uuid>", "text": "<the transcript>", "language_code": "en"}
+    {"transcript_id": "<uuid>", "text": "<the transcript>", "language_code": "en",
+     "call_date": "2026-12-08"}
 
-``language_code`` may be null or absent. Output, on standard output, one line of JSON with no
-client words: ``outcome``, ``transcript_id``, ``attempt_count``, ``failure_class_code``,
-``correlation_id``. The exit code is what the pipeline acts on:
+``language_code`` and ``call_date`` may be null or absent. ``call_date`` is the call's date as
+recorded, ``YYYY-MM-DD`` exactly (X85); it is never made up when absent. Output, on standard
+output, one line of JSON with no client words: ``outcome``, ``transcript_id``,
+``attempt_count``, ``failure_class_code``, ``correlation_id``. The exit code is what the
+pipeline acts on:
 
 ====  ===================  ========================================================================
 0     done                 the summary is ready (a short call included)
@@ -32,13 +35,14 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import BinaryIO, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from pulseiq_agents.agents.call_summary import DEFINITION, CallSummaryInput, workflow
+from pulseiq_agents.agents.call_summary.models import strict_call_date
 from pulseiq_agents.platform.config import SERVICE_NAME
 from pulseiq_agents.platform.errors import DailyLimitReachedError
 from pulseiq_agents.platform.ids import new_correlation_id
@@ -79,6 +83,9 @@ class PipelineInput(BaseModel):
     transcript_id: UUID
     text: str = Field(min_length=1)
     language_code: str | None = Field(default=None, max_length=35)
+    call_date: date | None = None
+
+    _call_date_form = field_validator("call_date", mode="before")(strict_call_date)
 
     def __repr__(self) -> str:
         return f"PipelineInput(transcript_id={self.transcript_id}, length={len(self.text)})"
@@ -176,6 +183,8 @@ async def run_call_summary(services: Services, stream: BinaryIO) -> int:
         CallSummaryInput(
             transcript_text=pipeline_input.text,
             language_code=pipeline_input.language_code,
+            call_date=pipeline_input.call_date,
+            company_name=settings.company_name,
             short_call_word_limit=settings.short_call_words,
         ),
         context,

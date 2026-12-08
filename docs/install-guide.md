@@ -47,7 +47,7 @@ Every setting is in `appsettings.json` beside the service (start from `appsettin
 | `Retention:RunDays` | Days of run rows kept (default 400). |
 | `Retention:SummaryDays` | Days a call summary is kept after its last change. Default `0`: never purged, until the DBA's count of a year's transcripts settles it (X62). |
 | `CallSummary:SummariesEnabled` | `false` until the call summary is switched on (section 4.3). While false, My calls says so and the other call-summary operations answer 404. |
-| `CallSummary:*` (others) | The defaults are the agreed ones (range 7 and 31 days, page 25, refresh 20 s, poll window 30 min, claim timeout 10 min, 3 pipeline attempts, short call under 40 words, 4 summaries at once). `SectionTitles` changes a section's heading without a release. `GoldenSetFolder` is the golden set's folder on STUK. |
+| `CallSummary:*` (others) | The defaults are the agreed ones (range 7 and 31 days, page 25, refresh 20 s, poll window 30 min, claim timeout 10 min, 3 pipeline attempts, short call under 40 words, 4 summaries at once). `SectionTitles` changes a section's heading without a release. `GoldenSetFolder` is the golden set's folder on STUK. `CompanyName` (optional) is the company's name as it should be spelled in headlines and summary points when a transcript misspells it; quotes from the call are never changed. |
 | `CrmService:BaseUrl` | Loopback HTTP to Nova.CRM.Api: `http://localhost:6204` (staging), `http://localhost:6104` (live). Needed when call summaries are on. |
 | `CrmService:Mode` | `Live` on every box. `Fake` serves made-up calls and is for a developer's machine only. |
 | `Logging:Directory` | Where the rotating log files go (`pulseiq-agents.log`). |
@@ -134,12 +134,21 @@ In this order, on the box:
 **The pipeline's step 3** (the AI team) runs, for each transcript it stores:
 
 ```powershell
-'{"transcript_id": "<uuid>", "text": "<the transcript>", "language_code": "en"}' | uv run pulseiq-agents run call-summary
+'{"transcript_id": "<uuid>", "text": "<the transcript>", "language_code": "en", "call_date": "2026-12-08"}' | uv run pulseiq-agents run call-summary
 ```
+
+The input is one JSON object:
+
+| Field | Required | What it is |
+|---|---|---|
+| `transcript_id` | yes | The transcript's id (a UUID). |
+| `text` | yes | The transcript, as stored. |
+| `language_code` | no | The transcript's language, for example `en`; null or absent when not known. |
+| `call_date` | no | The date of the call as recorded, `YYYY-MM-DD` exactly (no time). The summary uses it only to tell past from future travel and to turn "tomorrow" or "next Monday" into a date for later agents; the summary's wording keeps the words said. Null or absent when not known: then no date is worked out, and none is made up. Any other form is bad input (exit `7`). |
 
 The input goes on standard input only, never as an argument or a file. It prints one line of JSON (no words from the call) and exits with: `0` done, `3` skipped (already summarised or being summarised, or summaries off), `4` failed but worth retrying later, `5` failed for good, `6` daily AI limit reached (try tomorrow), `7` the input is not the agreed JSON, `2` cannot start. It never retries by itself.
 
-**The golden set** (STUK only; after every prompt change): `uv run pulseiq-agents golden-set --report golden-report.json`, with `CallSummary:GoldenSetFolder` set to the folder of JSON files. It prints a score per section (numbers only) and writes the same as JSON. Its model calls count towards the daily limit. Send the report to RJ: the expert sets the pass marks from the first run.
+**The golden set** (STUK only; after every prompt change): `uv run pulseiq-agents golden-set --report golden-report.json`, with `CallSummary:GoldenSetFolder` set to the folder of JSON files (each may carry the call's `call_date`, as the pipeline gives it). It prints a score per section (numbers only) and writes the same as JSON. Its model calls count towards the daily limit. Send the report to RJ: the expert sets the pass marks from the first run.
 
 **If summarising is stopped half-way** (the service is stopped or restarted, or its process ends), that call shows as being summarised until the claim timeout (10 minutes) has passed; then "Summarise now" is offered again and works. Nothing needs cleaning up.
 

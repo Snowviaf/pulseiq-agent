@@ -70,6 +70,8 @@ async def run_golden_set(services: Services, folder: Path) -> GoldenReport:
                 CallSummaryInput(
                     transcript_text=call.text,
                     language_code=call.language_code,
+                    call_date=call.call_date,
+                    company_name=services.settings.call_summary.company_name,
                     short_call_word_limit=services.settings.call_summary.short_call_words,
                 ),
                 context,

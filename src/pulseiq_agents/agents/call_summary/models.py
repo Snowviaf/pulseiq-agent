@@ -3,14 +3,17 @@
 The stored summary (``StoredSummary``) is what ``summary_json`` holds. It keeps quote positions in
 code points and no titles or warning wording: those are added when it is read
 (:mod:`~pulseiq_agents.agents.call_summary.presentation`), so a title change needs no release and
-a changed transcript can be re-checked. It also keeps the typed values for later agents (party,
-travel dates, budget), which are not on the wire in S1 (technical notes v0.4, section 5).
+a changed transcript can be re-checked. It also keeps the typed values for later agents (whether
+the call is a holiday enquiry, party, travel dates, budget), which are not on the wire in S1
+(technical notes v0.4, section 5).
 
 Every model here holds client words: none of them shows its text in ``repr``.
 """
 
 from __future__ import annotations
 
+import re
+from datetime import date
 from typing import Any, Literal
 from uuid import UUID
 
@@ -20,20 +23,51 @@ SCHEMA_VERSION = 1
 
 # --- Input ---------------------------------------------------------------------------------------
 
+_CALL_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def strict_call_date(value: object) -> object:
+    """For a ``call_date`` field read from JSON: ``YYYY-MM-DD`` exactly, or null. A date and time,
+    a number or any other form is refused, not cut down (X85: never a guessed date)."""
+    if value is None or isinstance(value, date):
+        return value
+    if isinstance(value, str) and _CALL_DATE.match(value):
+        return value
+    raise ValueError("call_date must be YYYY-MM-DD or null")
+
+
+def date_part(as_recorded: str) -> date | None:
+    """The date part of CRM's ``called_on`` (``yyyy-MM-ddTHH:mm:ss`` as recorded, no zone): the
+    call's date where it was recorded. None when it is not of that form (never a made-up date)."""
+    head = as_recorded[:10]
+    if not _CALL_DATE.match(head):
+        return None
+    try:
+        return date.fromisoformat(head)
+    except ValueError:
+        return None
+
 
 class CallSummaryInput(BaseModel):
-    """One transcript to summarise, as received (from CRM, or from the pipeline on stdin)."""
+    """One transcript to summarise, as received (from CRM, or from the pipeline on stdin).
+
+    ``call_date`` (X85) is used by the model only to tell past from future travel and to fill
+    full dates in the typed values; None when not known, and then no date is worked out.
+    ``company_name`` (X86) is ``CallSummary:CompanyName``: the spelling for headline and items.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     transcript_text: str
     language_code: str | None = None
+    call_date: date | None = None
+    company_name: str | None = None
     short_call_word_limit: int = Field(default=40, ge=0)
 
     def __repr__(self) -> str:
         return (
             f"CallSummaryInput(length={len(self.transcript_text)}, "
-            f"language_code={self.language_code!r})"
+            f"language_code={self.language_code!r}, call_date={self.call_date})"
         )
 
     __str__ = __repr__
@@ -69,6 +103,7 @@ class ModelReply(BaseModel):
 
     headline: str = Field(min_length=1, strict=True)
     sections: list[Any]
+    holiday_enquiry: Any = None
     party: Any = None
     travel_dates: Any = None
     budget: Any = None
@@ -80,6 +115,7 @@ class ModelReply(BaseModel):
 
 
 # --- Typed values for later agents (kept in summary_json, not on the wire in S1) ---------------
+# The model's own, not evidence-checked: an agent that uses them checks them against the items.
 
 
 class Party(BaseModel):
@@ -110,6 +146,9 @@ class Budget(BaseModel):
 class TypedValues(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    holiday_enquiry: bool | None = None
+    """A genuine current holiday enquiry (True), a service call about an existing booking or not
+    about a holiday (False), or not clear (None). Prompt v2 on (X86); None in v1 summaries."""
     party: Party | None = None
     travel_dates: TravelDates | None = None
     budget: Budget | None = None

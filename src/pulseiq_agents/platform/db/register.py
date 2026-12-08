@@ -15,7 +15,18 @@ from decimal import Decimal
 from uuid import UUID
 
 from pulseiq_agents.platform.config import DbType
-from pulseiq_agents.platform.db.interface import DATABASE_NAME, RunRecord, RunStore
+from pulseiq_agents.platform.db.interface import (
+    DATABASE_NAME,
+    ClaimResult,
+    DatabaseStore,
+    RunRecord,
+    RunStore,
+    SummaryClaim,
+    SummaryOutcome,
+    SummaryRecord,
+    SummaryState,
+    SummaryStore,
+)
 from pulseiq_agents.platform.db.mariadb import MariaDbRunStore
 from pulseiq_agents.platform.db.mssql import MsSqlRunStore
 from pulseiq_agents.platform.db.postgres import PostgresRunStore
@@ -25,7 +36,7 @@ from pulseiq_agents.platform.errors import DatabaseStartupError
 _log = logging.getLogger(__name__)
 
 
-def open_store(db_type: DbType, connection_string: str) -> RunStore:
+def open_store(db_type: DbType, connection_string: str) -> DatabaseStore:
     """The store for the configured dialect."""
     if db_type == "MsSql":
         return MsSqlRunStore(connection_string)
@@ -69,6 +80,33 @@ class RunRegister:
             _log.warning("Database not reachable", extra={"error_type": type(error).__name__})
             return DatabaseHealth(False, round((time.perf_counter() - started) * 1000))
         return DatabaseHealth(True, round((time.perf_counter() - started) * 1000))
+
+
+class SummaryRegister:
+    """Async access to ``pulseiq_agents_summary`` (M1-S1). Same threading rule as above."""
+
+    def __init__(self, store: SummaryStore) -> None:
+        self._store = store
+
+    async def claim(self, claim: SummaryClaim) -> ClaimResult | None:
+        return await asyncio.to_thread(self._store.claim_summary, claim)
+
+    async def finish(
+        self, tenant_id: str, transcript_id: UUID, expected_lock_ver: int, outcome: SummaryOutcome
+    ) -> bool:
+        return await asyncio.to_thread(
+            self._store.finish_summary, tenant_id, transcript_id, expected_lock_ver, outcome
+        )
+
+    async def states(self, tenant_id: str, transcript_ids: list[UUID]) -> list[SummaryState]:
+        return await asyncio.to_thread(self._store.summary_states, tenant_id, transcript_ids)
+
+    async def get(self, tenant_id: str, transcript_id: UUID) -> SummaryRecord | None:
+        return await asyncio.to_thread(self._store.get_summary, tenant_id, transcript_id)
+
+    def purge_batch_blocking(self, updated_before_utc: datetime, batch_size: int) -> int:
+        """Blocking on purpose: the purge runs on its own thread (see ``purge.py``)."""
+        return self._store.purge_summary_batch(updated_before_utc, batch_size)
 
 
 def check_database_at_start_up(store: RunStore, db_type: DbType) -> None:

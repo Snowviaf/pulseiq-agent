@@ -14,7 +14,12 @@ from pulseiq_agents.platform.auth.jwks import JwksCache
 from pulseiq_agents.platform.auth.tokens import TokenValidator
 from pulseiq_agents.platform.clock import utc_now
 from pulseiq_agents.platform.config import SETTINGS_FILE_NAME, load_settings
-from pulseiq_agents.platform.db.register import RunRegister, check_database_at_start_up, open_store
+from pulseiq_agents.platform.db.register import (
+    RunRegister,
+    SummaryRegister,
+    check_database_at_start_up,
+    open_store,
+)
 from pulseiq_agents.platform.errors import DatabaseStartupError
 from pulseiq_agents.platform.gateway.gateway import ModelGateway, build_model
 from pulseiq_agents.platform.logs import configure_logging
@@ -55,7 +60,8 @@ def build_services(
         extra={"service_version": __version__, "db_type": settings.database.db_type},
     )
     register = RunRegister(store, settings.database.db_type)
-    purger = RetentionPurger(register, settings.retention, utc_now)
+    summaries = SummaryRegister(store)
+    purger = RetentionPurger(register, settings.retention, utc_now, summaries)
     gateway = ModelGateway(
         settings.model,
         settings.tenant,
@@ -73,6 +79,7 @@ def build_services(
         jwks=jwks,
         token_validator=TokenValidator(settings.jwt, jwks),
         run_register=register,
+        summary_register=summaries,
         purger=purger,
         gateway=gateway,
     )

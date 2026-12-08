@@ -1,4 +1,5 @@
-"""Retention purge of ``pulseiq_agents_run`` (agreed trigger: Stage 0 reply section 7).
+"""Retention purge of ``pulseiq_agents_run`` (agreed trigger: Stage 0 reply section 7), and of
+``pulseiq_agents_summary`` when ``Retention:SummaryDays`` is set (M1-S1, ruling X62).
 
 No timer and no polling. A purge starts:
 
@@ -6,9 +7,10 @@ No timer and no polling. A purge starts:
 2. after a run row is written, if this process has not started one in the last 24 hours;
 3. when DevOps run ``pulseiq-agents purge``.
 
-It deletes rows older than ``Retention:RunDays`` in batches of ``Retention:PurgeBatchSize``, one
-short transaction each, until a batch deletes nothing. Small batches keep MSSQL clear of lock
-escalation and keep the log small on SQL Express. ``RunDays`` of zero or less purges nothing.
+It deletes run rows older than ``Retention:RunDays``, and summary rows last changed more than
+``Retention:SummaryDays`` ago, in batches of ``Retention:PurgeBatchSize``, one short transaction
+each, until a batch deletes nothing. Small batches keep MSSQL clear of lock escalation and keep
+the log small on SQL Express. A setting of zero or less purges nothing from its table.
 
 Two purges at once (the service and a command-line job) are harmless: deleting old rows gives the
 same result however often it runs.
@@ -18,11 +20,12 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from pulseiq_agents.platform.clock import Clock
 from pulseiq_agents.platform.config import RetentionSettings
-from pulseiq_agents.platform.db.register import RunRegister
+from pulseiq_agents.platform.db.register import RunRegister, SummaryRegister
 
 _log = logging.getLogger(__name__)
 _MIN_INTERVAL = timedelta(hours=24)
@@ -31,8 +34,15 @@ _MIN_INTERVAL = timedelta(hours=24)
 class RetentionPurger:
     """Starts purges on a background thread, at most once a day per process."""
 
-    def __init__(self, register: RunRegister, settings: RetentionSettings, clock: Clock) -> None:
+    def __init__(
+        self,
+        register: RunRegister,
+        settings: RetentionSettings,
+        clock: Clock,
+        summaries: SummaryRegister | None = None,
+    ) -> None:
         self._register = register
+        self._summaries = summaries
         self._settings = settings
         self._clock = clock
         self._lock = threading.Lock()
@@ -41,7 +51,7 @@ class RetentionPurger:
 
     def start_if_due(self) -> bool:
         """Start a purge in the background unless one started in the last 24 hours."""
-        if self._settings.run_days <= 0:
+        if not self._anything_to_purge():
             return False
         with self._lock:
             now = self._clock()
@@ -61,26 +71,50 @@ class RetentionPurger:
             thread.join(timeout_seconds)
 
     def run_now(self) -> int:
-        """Purge now, on this thread. Returns how many rows were deleted."""
-        if self._settings.run_days <= 0:
-            _log.warning("Retention purge skipped: Retention:RunDays is zero or less")
+        """Purge now, on this thread. Returns how many rows were deleted, both tables together."""
+        if not self._anything_to_purge():
+            _log.warning(
+                "Retention purge skipped: Retention:RunDays and SummaryDays are zero or less"
+            )
             return 0
-        cutoff = self._clock() - timedelta(days=self._settings.run_days)
+        total = 0
+        if self._settings.run_days > 0:
+            cutoff = self._clock() - timedelta(days=self._settings.run_days)
+            deleted = self._purge(self._register.purge_batch_blocking, cutoff)
+            _log.info(
+                "Retention purge finished",
+                extra={
+                    "rows_deleted": deleted,
+                    "cutoff_utc": cutoff.isoformat(),
+                    "run_days": self._settings.run_days,
+                },
+            )
+            total += deleted
+        if self._summaries is not None and self._settings.summary_days > 0:
+            cutoff = self._clock() - timedelta(days=self._settings.summary_days)
+            deleted = self._purge(self._summaries.purge_batch_blocking, cutoff)
+            _log.info(
+                "Summary retention purge finished",
+                extra={
+                    "rows_deleted": deleted,
+                    "cutoff_utc": cutoff.isoformat(),
+                    "summary_days": self._settings.summary_days,
+                },
+            )
+            total += deleted
+        return total
+
+    def _anything_to_purge(self) -> bool:
+        summaries_due = self._summaries is not None and self._settings.summary_days > 0
+        return self._settings.run_days > 0 or summaries_due
+
+    def _purge(self, batch: Callable[[datetime, int], int], cutoff: datetime) -> int:
         total = 0
         while True:
-            deleted = self._register.purge_batch_blocking(cutoff, self._settings.purge_batch_size)
+            deleted = batch(cutoff, self._settings.purge_batch_size)
             total += deleted
             if deleted == 0:
-                break
-        _log.info(
-            "Retention purge finished",
-            extra={
-                "rows_deleted": total,
-                "cutoff_utc": cutoff.isoformat(),
-                "run_days": self._settings.run_days,
-            },
-        )
-        return total
+                return total
 
     def _run_logged(self) -> None:
         try:

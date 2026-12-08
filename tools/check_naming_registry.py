@@ -1,33 +1,42 @@
-"""Check every column of this service's tables against the Nova naming registry.
+"""Check every column and table of this service against the Nova naming registry.
 
     uv run python tools/check_naming_registry.py [--registry PATH]
 
-Reads the column names from the Postgres migration script (the three dialects share them; a unit
-test checks that) and looks each one up in ``nova_db_column`` of novadhruv's
-``dev-tools/naming-registry.db``. Prints each name as registered (with the registry's meaning, so a
-clash in meaning can be seen) or NEW. New names must be added by the patch in
-``handover/novadhruv/naming-registry.patch`` before the migration is used.
+Reads the column names from the Postgres migration scripts (the three dialects share them; a unit
+test checks that) and looks each one up in novadhruv's ``dev-tools/naming-registry.sql``, and in
+the names this service's handover patches add (``handover/novadhruv/04-naming-registry.patch``
+for M1-S0, ``06-naming-registry-call-summary.patch`` for M1-S1). Prints each name as registered
+(with its id and meaning, so a clash in meaning can be seen), as added by a patch, or as MISSING.
+
+Exit code 0 only when no name is missing. Reads novadhruv; never writes to it.
 """
 
 from __future__ import annotations
 
 import argparse
 import re
-import sqlite3
 import sys
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
-SCRIPT = (
-    REPOSITORY
-    / "src/pulseiq_agents/platform/db/migrations/postgres/V001__create_pulseiq_agents_run.sql"
+MIGRATIONS = REPOSITORY / "src/pulseiq_agents/platform/db/migrations/postgres"
+PATCHES = (
+    REPOSITORY / "handover/novadhruv/04-naming-registry.patch",
+    REPOSITORY / "handover/novadhruv/06-naming-registry-call-summary.patch",
 )
-DEFAULT_REGISTRY = REPOSITORY.parent / "Nova/dotnet/novadhruv/dev-tools/naming-registry.db"
+DEFAULT_REGISTRY = REPOSITORY.parent / "Nova/dotnet/novadhruv/dev-tools/naming-registry.sql"
+_ROW = re.compile(r"^\+?\s*\(\s*(\d+),\s*'([a-z0-9_]+)',\s*'(.*)$", re.MULTILINE)
+_TABLE = re.compile(r"CREATE TABLE IF NOT EXISTS nova_pulseiq\.(\w+)")
 
 
 def columns_in_script(sql: str) -> list[str]:
     body = sql[sql.index("(") + 1 : sql.index("CONSTRAINT pk_")]
     return re.findall(r"^\s{4}(\w+)\s", body, flags=re.MULTILINE)
+
+
+def registered(text: str) -> dict[str, tuple[int, str]]:
+    """Canonical name to (id, start of description), for tables and columns alike."""
+    return {name: (int(number), rest[:90]) for number, name, rest in _ROW.findall(text)}
 
 
 def main() -> int:
@@ -37,25 +46,36 @@ def main() -> int:
     if not registry.exists():
         print(f"naming registry not found: {registry}", file=sys.stderr)
         return 2
-    columns = columns_in_script(SCRIPT.read_text(encoding="utf-8"))
-    new: list[str] = []
-    with sqlite3.connect(registry) as connection:
-        for column in columns:
-            row = connection.execute(
-                "SELECT id, description FROM nova_db_column WHERE canonical_name = ?", (column,)
-            ).fetchone()
-            if row is None:
-                new.append(column)
-                print(f"NEW         {column}")
+    in_registry = registered(registry.read_text(encoding="utf-8"))
+    from_patches = {
+        name: (number, patch.name)
+        for patch in PATCHES
+        for number, name, _rest in _ROW.findall(
+            "\n".join(
+                line
+                for line in patch.read_text(encoding="utf-8").splitlines()
+                if line.startswith("+")
+            )
+        )
+    }
+    missing: list[str] = []
+    for script in sorted(MIGRATIONS.glob("V*.sql")):
+        sql = script.read_text(encoding="utf-8")
+        tables = _TABLE.findall(sql)
+        print(f"== {script.name}")
+        for name in [*(f"table:{t}" for t in tables), *columns_in_script(sql)]:
+            bare = name.removeprefix("table:")
+            if bare in in_registry:
+                number, meaning = in_registry[bare]
+                print(f"  registered  {name:28s} (id {number}): {meaning}")
+            elif bare in from_patches:
+                number, patch_name = from_patches[bare]
+                print(f"  in patch    {name:28s} (id {number}, provisional): {patch_name}")
             else:
-                print(f"registered  {column:26s} (id {row[0]}): {str(row[1])[:90]}")
-        for table in ("pulseiq_agents_run", "migration_journal_pulseiq_agents"):
-            row = connection.execute(
-                "SELECT id FROM nova_db_table WHERE canonical_name = ?", (table,)
-            ).fetchone()
-            print(f"{'registered' if row else 'NEW':11s} table {table}")
-    print(f"{len(columns)} columns, {len(new)} new: {', '.join(new) or '-'}")
-    return 0
+                missing.append(name)
+                print(f"  MISSING     {name}")
+    print(f"{len(missing)} name(s) missing: {', '.join(missing) or '-'}")
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":

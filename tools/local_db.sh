@@ -130,8 +130,10 @@ setup() {
 
 grants() {
   # Postgres: GRANT USAGE ON SCHEMA must come from the schema's owner (here: postgres).
-  psql_as postgres nova_pulseiq_test -f "$REPOSITORY/db/postgres/grants-V001.sql"
-  maria_as_root <"$REPOSITORY/db/mariadb/grants-V001.sql"
+  for version in V001 V002; do
+    psql_as postgres nova_pulseiq_test -f "$REPOSITORY/db/postgres/grants-$version.sql"
+    maria_as_root <"$REPOSITORY/db/mariadb/grants-$version.sql"
+  done
   echo "grants applied"
 }
 

@@ -16,13 +16,13 @@ from opentelemetry import trace
 from pulseiq_agents.platform.auth.jwks import JwksCache
 from pulseiq_agents.platform.auth.tokens import TokenValidator
 from pulseiq_agents.platform.config import Settings
-from pulseiq_agents.platform.db.register import RunRegister
+from pulseiq_agents.platform.db.register import RunRegister, SummaryRegister
 from pulseiq_agents.platform.gateway.gateway import ModelGateway
 from pulseiq_agents.platform.purge import RetentionPurger
 from pulseiq_agents.platform.services import Services
 from pulseiq_agents.platform.telemetry import Telemetry
 from tests.conftest import TEST_AUDIENCE, TEST_ISSUER
-from tests.fakes import InMemoryRunStore
+from tests.fakes import InMemoryRunStore, InMemorySummaryStore
 from tests.models import ScriptedModel
 
 KID = "nova-2026-09"  # the kid the card expects on STUK staging tokens
@@ -107,6 +107,7 @@ def make_services(
     tracer: trace.Tracer | None = None,
     store: InMemoryRunStore | None = None,
     model: ScriptedModel | None = None,
+    summary_store: InMemorySummaryStore | None = None,
 ) -> Services:
     common_ux = common_ux or FakeCommonUx()
     clock = clock or SettableClock()
@@ -116,7 +117,10 @@ def make_services(
     register = RunRegister(
         store if store is not None else InMemoryRunStore(), settings.database.db_type
     )
-    purger = RetentionPurger(register, settings.retention, clock)
+    summaries = SummaryRegister(
+        summary_store if summary_store is not None else InMemorySummaryStore()
+    )
+    purger = RetentionPurger(register, settings.retention, clock, summaries)
     gateway = ModelGateway(
         settings.model,
         settings.tenant,
@@ -134,6 +138,7 @@ def make_services(
         jwks=jwks,
         token_validator=TokenValidator(settings.jwt, jwks),
         run_register=register,
+        summary_register=summaries,
         purger=purger,
         gateway=gateway,
     )

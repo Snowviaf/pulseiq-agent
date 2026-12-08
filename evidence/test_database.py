@@ -68,12 +68,15 @@ Column = tuple[str, int | None, bool]
 """Data type (lower case), character width (None if not text), nullable."""
 
 
-def _table_columns(db_type: DbType, connection: str) -> dict[str, Column]:
-    """Every column of pulseiq_agents_run as the database holds it, from information_schema."""
+def _table_columns(
+    db_type: DbType, connection: str, table: str = "pulseiq_agents_run"
+) -> dict[str, Column]:
+    """Every column of a table as the database holds it, from information_schema."""
+    assert table in ("pulseiq_agents_run", "pulseiq_agents_summary")  # constants only
     query = (
-        "SELECT column_name, data_type, character_maximum_length, is_nullable "
+        "SELECT column_name, data_type, character_maximum_length, is_nullable "  # noqa: S608
         "FROM information_schema.columns "
-        "WHERE table_schema = %s AND table_name = 'pulseiq_agents_run'"
+        f"WHERE table_schema = %s AND table_name = '{table}'"
     )
     if db_type == "Postgres":
         import psycopg
@@ -93,9 +96,9 @@ def _table_columns(db_type: DbType, connection: str) -> dict[str, Column]:
             rows = (
                 conn.cursor()
                 .execute(
-                    "SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE "
+                    "SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE "  # noqa: S608
                     "FROM nova_pulseiq.INFORMATION_SCHEMA.COLUMNS "
-                    "WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = 'pulseiq_agents_run'"
+                    f"WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = '{table}'"
                 )
                 .fetchall()
             )

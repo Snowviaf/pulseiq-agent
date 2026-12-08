@@ -66,3 +66,77 @@ TEXT_WIDTHS = {
 
 NULLABLE = {"failure_class_code"}
 """The only column that may be NULL."""
+
+
+# --- pulseiq_agents_summary (V002) --------------------------------------------------------------
+
+_SUMMARY_TEXT = {
+    "tenant_id",
+    "company_code",
+    "branch_code",
+    "status_code",
+    "caller_code",
+    "headline",
+    "content_hash",
+    "failure_class_code",
+    "failure_message_code",
+    "ai_agent_version",
+    "prompt_version",
+    "model_name",
+    "created_by",
+    "updated_by",
+    "updated_at",
+}
+_SUMMARY_INT = {"attempt_count", "warning_count", "lock_ver"}
+_SUMMARY_UUID = {"id", "transcript_id", "run_id"}
+_SUMMARY_TIMESTAMP = {"claimed_on", "summarised_on", "created_on", "updated_on"}
+
+
+def _summary_types(
+    text: str, long_text: str, integer: str, uuid: str, boolean: str, timestamp: str
+) -> dict[str, str]:
+    types = dict.fromkeys(_SUMMARY_TEXT, text) | dict.fromkeys(_SUMMARY_INT, integer)
+    types |= dict.fromkeys(_SUMMARY_UUID, uuid) | dict.fromkeys(_SUMMARY_TIMESTAMP, timestamp)
+    return types | {"summary_json": long_text, "frz_ind": boolean}
+
+
+EXPECTED_SUMMARY_COLUMNS = {
+    "Postgres": _summary_types(
+        "character varying", "text", "integer", "uuid", "boolean", "timestamp with time zone"
+    ),
+    "MariaDb": _summary_types("varchar", "longtext", "int", "char", "tinyint", "datetime"),
+    "MsSql": _summary_types("nvarchar", "nvarchar", "int", "uniqueidentifier", "bit", "datetime2"),
+}
+
+SUMMARY_TEXT_WIDTHS = {
+    "tenant_id": 10,
+    "company_code": 10,
+    "branch_code": 10,
+    "status_code": 20,
+    "caller_code": 10,
+    "headline": 200,
+    "content_hash": 64,
+    "failure_class_code": 30,
+    "failure_message_code": 50,
+    "ai_agent_version": 20,
+    "prompt_version": 20,
+    "model_name": 100,
+    "created_by": 10,
+    "updated_by": 10,
+    "updated_at": 50,
+}
+"""Character widths, as the V002 scripts declare them. ``summary_json`` is unbounded: MSSQL reports
+nvarchar(max) as -1; it is checked on its own."""
+
+SUMMARY_NULLABLE = {
+    "summary_json",
+    "headline",
+    "content_hash",
+    "failure_class_code",
+    "failure_message_code",
+    "ai_agent_version",
+    "prompt_version",
+    "model_name",
+    "summarised_on",
+    "run_id",
+}

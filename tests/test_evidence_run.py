@@ -47,7 +47,7 @@ def test_a_missing_database_setting_fails_the_evidence_run_and_names_it(
     assert result.returncode == 1, result.stdout
     assert f"MISSING: {missing} is not set" in result.stdout
     assert summary in result.stdout
-    assert "2 failed" in result.stdout
+    assert "4 failed" in result.stdout  # 2 for the run table, 2 for the summary table
     assert "skipped" not in result.stdout
 
 

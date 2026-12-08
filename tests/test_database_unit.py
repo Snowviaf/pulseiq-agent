@@ -26,23 +26,44 @@ EXPECTED_COLUMNS = [
     "duration_ms", "correlation_id", "lock_ver", "frz_ind", "created_by", "created_on",
     "updated_by", "updated_on", "updated_at",
 ]  # fmt: skip
+EXPECTED_SUMMARY_COLUMNS = [
+    "id", "tenant_id", "company_code", "branch_code", "transcript_id", "status_code",
+    "claimed_on", "caller_code", "attempt_count", "summary_json", "headline", "warning_count",
+    "content_hash", "failure_class_code", "failure_message_code", "ai_agent_version",
+    "prompt_version", "model_name", "summarised_on", "run_id", "lock_ver", "frz_ind",
+    "created_by", "created_on", "updated_by", "updated_on", "updated_at",
+]  # fmt: skip
+SCRIPT_CASES = [
+    pytest.param(db_type, index, id=f"{db_type}-V00{index + 1}")
+    for db_type in DIALECTS
+    for index in (0, 1)
+]
 
 
 @pytest.mark.parametrize("db_type", DIALECTS)
-def test_each_dialect_has_v001_with_every_column(db_type: str) -> None:
+def test_each_dialect_has_v001_and_v002_with_every_column(db_type: str) -> None:
     scripts = scripts_for(db_type)  # type: ignore[arg-type]
 
     assert [s.journal_name.rsplit(".", 2)[-2] for s in scripts] == [
-        "V001__create_pulseiq_agents_run"
+        "V001__create_pulseiq_agents_run",
+        "V002__create_pulseiq_agents_summary",
     ]
-    body = scripts[0].sql
-    for column in EXPECTED_COLUMNS:
-        assert re.search(rf"[`\s]{column}[`\s]", body), f"{db_type}: column {column} missing"
+    for script, columns in zip(scripts, (EXPECTED_COLUMNS, EXPECTED_SUMMARY_COLUMNS), strict=True):
+        for column in columns:
+            assert re.search(rf"[`\s]{column}[`\s]", script.sql), f"{db_type}: {column} missing"
 
 
 @pytest.mark.parametrize("db_type", DIALECTS)
-def test_every_table_reference_names_its_database_or_schema(db_type: str) -> None:
-    sql = scripts_for(db_type)[0].sql  # type: ignore[arg-type]
+def test_the_summary_table_is_unique_on_tenant_and_transcript_only(db_type: str) -> None:
+    sql = scripts_for(db_type)[1].sql  # type: ignore[arg-type]
+
+    unique = re.findall(r"UNIQUE \(([^)]*)\)", sql)
+    assert [u.replace("`", "").replace(" ", "") for u in unique] == ["tenant_id,transcript_id"]
+
+
+@pytest.mark.parametrize(("db_type", "index"), SCRIPT_CASES)
+def test_every_table_reference_names_its_database_or_schema(db_type: str, index: int) -> None:
+    sql = scripts_for(db_type)[index].sql  # type: ignore[arg-type]
     references = re.findall(r"(?:TABLE(?: IF NOT EXISTS)?|ON|INTO)\s+([`\w.]+)", sql)
 
     assert references
@@ -52,28 +73,35 @@ def test_every_table_reference_names_its_database_or_schema(db_type: str) -> Non
         assert reference.replace("`", "").startswith("nova_pulseiq."), reference
 
 
-def test_mssql_script_text_columns_are_all_nvarchar() -> None:
-    sql = scripts_for("MsSql")[0].sql
+@pytest.mark.parametrize("index", [0, 1])
+def test_mssql_script_text_columns_are_all_nvarchar(index: int) -> None:
+    lines = scripts_for("MsSql")[index].sql.splitlines()
+    sql = "\n".join(line for line in lines if not line.strip().startswith("--"))
 
     assert not re.search(r"\s(?<!n)varchar\(", sql)
     assert "char(36)" not in sql.lower()
+    assert not re.search(r"\s(n?text|ntext)\s", sql.lower())  # nvarchar(max), never text
 
 
-@pytest.mark.parametrize("db_type", DIALECTS)
-def test_constraint_and_index_names_are_under_63_characters(db_type: str) -> None:
-    sql = scripts_for(db_type)[0].sql  # type: ignore[arg-type]
+@pytest.mark.parametrize(("db_type", "index"), SCRIPT_CASES)
+def test_constraint_and_index_names_are_under_63_characters(db_type: str, index: int) -> None:
+    sql = scripts_for(db_type)[index].sql  # type: ignore[arg-type]
     names = re.findall(r"(?:CONSTRAINT|INDEX)\s+`?(\w+)`?", sql)
 
     assert names
     assert all(len(name) < 63 for name in names), names
 
 
-def test_mssql_script_writes_its_own_journal_row_with_the_expected_name() -> None:
-    script = scripts_for("MsSql")[0]
+@pytest.mark.parametrize(
+    ("index", "name"),
+    [(0, "V001__create_pulseiq_agents_run"), (1, "V002__create_pulseiq_agents_summary")],
+)
+def test_mssql_script_writes_its_own_journal_row_with_the_expected_name(
+    index: int, name: str
+) -> None:
+    script = scripts_for("MsSql")[index]
 
-    assert (
-        script.journal_name == "pulseiq_agents.migrations.mssql.V001__create_pulseiq_agents_run.sql"
-    )
+    assert script.journal_name == f"pulseiq_agents.migrations.mssql.{name}.sql"
     assert f"N'{script.journal_name}'" in script.sql
 
 
@@ -89,8 +117,9 @@ def test_split_statements_refuses_an_unterminated_script() -> None:
 
 
 @pytest.mark.parametrize("db_type", ["Postgres", "MariaDb"])
-def test_shipped_scripts_split_cleanly(db_type: str) -> None:
-    statements = split_statements(scripts_for(db_type)[0].sql)  # type: ignore[arg-type]
+@pytest.mark.parametrize("index", [0, 1])
+def test_shipped_scripts_split_cleanly(db_type: str, index: int) -> None:
+    statements = split_statements(scripts_for(db_type)[index].sql)  # type: ignore[arg-type]
 
     assert statements[0].startswith("CREATE TABLE IF NOT EXISTS")
 
@@ -141,7 +170,10 @@ def test_migrate_applies_only_what_is_missing() -> None:
     second = run_migrations("Postgres", runner)
 
     assert runner.journal_created
-    assert first == ["pulseiq_agents.migrations.postgres.V001__create_pulseiq_agents_run.sql"]
+    assert first == [
+        "pulseiq_agents.migrations.postgres.V001__create_pulseiq_agents_run.sql",
+        "pulseiq_agents.migrations.postgres.V002__create_pulseiq_agents_summary.sql",
+    ]
     assert second == []
 
 

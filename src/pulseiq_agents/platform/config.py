@@ -181,9 +181,15 @@ class TenantSettings(_Section):
 
 
 class RetentionSettings(_Section):
-    """``Retention`` for ``pulseiq_agents_run``. ``RunDays`` of zero or less purges nothing."""
+    """``Retention``. ``RunDays`` for ``pulseiq_agents_run``; ``SummaryDays`` for
+    ``pulseiq_agents_summary``, counted from a row's last change. Zero or less purges nothing.
+
+    ``SummaryDays`` defaults to 0, never purge (expert ruling X62), until the DBA's count of a
+    year's transcripts at STUK says whether summaries fit the SQL Express limit.
+    """
 
     run_days: int = 400
+    summary_days: int = 0
     purge_batch_size: int = Field(default=1000, ge=1, le=4000)
 
 

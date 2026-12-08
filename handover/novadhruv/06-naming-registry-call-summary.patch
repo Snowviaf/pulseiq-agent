@@ -1,0 +1,52 @@
+diff --git a/dev-tools/naming-registry.sql b/dev-tools/naming-registry.sql
+index 336bf20..e8384ca 100644
+--- a/dev-tools/naming-registry.sql
++++ b/dev-tools/naming-registry.sql
+@@ -1105,7 +1105,7 @@ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
+     (438, 'ref_year',                 'Calendar year scoping a complaint_ref sequence, part of the key with tenant_id and company_code'),
+     (439, 'last_number',              'Highest number issued for a reference-sequence year. Incremented and read atomically inside the create transaction'),
+     (440, 'next_attempt_on',          'When an outbox row becomes eligible for delivery again. Exponential backoff from attempt_count'),
+-    (441, 'attempt_count',            'Delivery attempts made for an outbox row. At max_attempts the row is marked failed and LEFT IN PLACE — "this task was never created" is exactly what someone needs to be able to find later'),
++    (441, 'attempt_count',            'Attempts made so far, int. First registered for delivery attempts on an outbox row: at max_attempts the row is marked failed and LEFT IN PLACE — "this task was never created" is exactly what someone needs to be able to find later. Also pulseiq_agents_summary: summarising attempts on one transcript (the pipeline stops retrying at its limit). Widened 8 Dec 2026 (pulseiq-platform expert, X74)'),
+     (442, 'max_attempts',             'Delivery attempt ceiling for an outbox row'),
+     (444, 'compensation_allocated',   'Share of compensation attributed to one affected party'),
+     (446, 'booking_type',             'fit or group. DERIVED at create from whether a tour series is present, never trusted from the client — the badge and the reporting split both key off it');
+@@ -2385,7 +2385,7 @@ INSERT INTO nova_db_table (id, canonical_name, short_alias, legacy_name, descrip
+ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
+     (1069, 'contact_phone',      'A contact telephone number printed on emails, as it is to be shown (spaces kept), e.g. 020 7946 0000. Not normalised and not a key. varchar(50)'),
+     (1070, 'contact_email',      'A contact email address printed on emails. varchar(255)'),
+-    (1071, 'run_id',             'FK uuid to emailrules_run'),
++    (1071, 'run_id',             'The run a row came from, uuid. emailrules: FK to emailrules_run. pulseiq_agents_summary: the pulseiq_agents_run row of the model call that made the summary (no FK: run rows are purged first). Widened 8 Dec 2026 (pulseiq-platform expert, X74)'),
+     (1072, 'run_status_code',    'State of an emailrules_run: RUNNING | FINISHED | STOPPED (it could not go ahead; reason_detail says why) | FAILED. varchar(20)'),
+     (1073, 'run_slot',           'The one-at-a-time lock of emailrules_run: ''ACTIVE'' while the run is going, the run''s own id once it has ended. In the unique key with tenant, company, branch, rule, series and date. A plain constraint so it behaves alike on all three engines. varchar(40)'),
+     (1074, 'reason_counts_json', 'How many bookings of a run got each reason code, one JSON text read and written whole and never queried inside'),
+@@ -2654,8 +2654,28 @@ INSERT INTO nova_db_column (id, canonical_name, description) VALUES
+     (1237, 'prompt_version',           'Version of the prompt files an AI agent used for a run (e.g. v1), varchar(20). A prompt change is a new version folder'),
+     (1238, 'model_name',               'Name of the AI model called (e.g. claude-opus-5-5), as configured per installation, varchar(100)'),
+     (1239, 'caller_code',              'Who started an AI agent run: api (a signed-in user through the API) or job (a scheduled program, user AICALLPIPE), varchar(10)'),
+-    (1240, 'failure_class_code',       'Why an AI model call failed: llm_provider, credential, limit or logic; NULL when it succeeded, varchar(20)'),
++    (1240, 'failure_class_code',       'Why an AI model call failed: llm_provider, credential, limit or logic; NULL when it succeeded, varchar(20). On pulseiq_agents_summary also transcript_unavailable (the call summary could not be made), varchar(30)'),
+     (1241, 'input_token_count',        'Tokens sent to the AI model in one call, as the provider reports them (cached tokens included), int'),
+     (1242, 'output_token_count',       'Tokens the AI model produced in one call, as the provider reports them, int'),
+     (1243, 'model_cost_amount',        'Cost of one AI model call, from token counts and the prices in configuration, decimal(18,6). Always with model_cost_currency_code'),
+     (1244, 'model_cost_currency_code', 'ISO 4217 currency of model_cost_amount (USD), varchar(3)');
++
++-- ── pulseiq-agents (PulseIQ Platform M1-S1, call summary, 8 Dec 2026) ───────────────────────
++-- Apply AFTER patch 04. One new table and six column names. Reused, not added (log X74):
++-- transcript_id (1105), status_code (56), attempt_count (441, widened), content_hash (435, in
++-- place of body_hash), run_id (1071, widened), and from patch 04 caller_code (in place of
++-- claimed_by_caller_code), failure_class_code (widened), ai_agent_version, prompt_version,
++-- model_name. locked_on (515) is not reused: it means when a snapshot was locked.
++-- Ids are PROVISIONAL (X56, X61): the next free after patch 04 on 8 Dec 2026. Whoever applies
++-- this patch runs git apply --check first and renumbers the ids if needed.
++
++INSERT INTO nova_db_table (id, canonical_name, short_alias, legacy_name, description, scope) VALUES
++    (245, 'pulseiq_agents_summary', 'pqas', NULL, '[nova_pulseiq] pulseiq-agents call summary (PulseIQ Agent 1): one row per transcript claimed for summarising, unique on (tenant_id, transcript_id); company_code and branch_code are the claimer''s and in no key (X63). summary_json and headline hold client words, the only ones this service stores; no transcript text, names or numbers. Purged after Retention:SummaryDays when set (default never, X62)', 'tenant_tiered');
++
++INSERT INTO nova_db_column (id, canonical_name, description) VALUES
++    (1245, 'claimed_on',           'When the current or last attempt to make a row''s result claimed it (UTC), datetime2. pulseiq_agents_summary: with the claim timeout, says whether a run died and the transcript may be claimed again'),
++    (1246, 'summary_json',         'A summary as a JSON document, nvarchar(max) (MSSQL) / text (Postgres) / LONGTEXT (MariaDB). pulseiq_agents_summary: the call summary with its sections, items, quotes and warnings; holds client words, never logged'),
++    (1247, 'headline',             'One line from a summary, for lists, nvarchar(200). pulseiq_agents_summary: a copy of the summary''s headline, so a list never opens summary_json; holds client words'),
++    (1248, 'warning_count',        'How many warnings a result carries, int. pulseiq_agents_summary: warnings on the summary, for the calls list'),
++    (1249, 'failure_message_code', 'Which plain-words message explains a failure to the user, as a code, nvarchar(50). pulseiq_agents_summary: set with failure_class_code when an attempt failed'),
++    (1250, 'summarised_on',        'When a summary was made (UTC), datetime2. NULL until the summary is ready');

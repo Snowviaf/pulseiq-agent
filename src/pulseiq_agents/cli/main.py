@@ -2,6 +2,8 @@
 
     pulseiq-agents serve                 run the API (what the Windows service runs)
     pulseiq-agents run diagnostics       one model check as a scheduled program (caller "job")
+    pulseiq-agents run call-summary      summarise one transcript read from standard input (the
+                                         pipeline's step 3; exit codes in cli/call_summary.py)
     pulseiq-agents purge                 delete run rows older than Retention:RunDays now
     pulseiq-agents migrate               apply this service's scripts (Postgres and MariaDB only)
 
@@ -23,6 +25,7 @@ import uvicorn
 
 from pulseiq_agents.agents import diagnostics
 from pulseiq_agents.api.app import create_app
+from pulseiq_agents.cli.call_summary import run_call_summary
 from pulseiq_agents.platform.config import SERVICE_NAME, SETTINGS_FILE_NAME, load_settings
 from pulseiq_agents.platform.db.migrate import migration_runner, run_migrations
 from pulseiq_agents.platform.errors import ModelCallError, StartupError
@@ -56,7 +59,11 @@ def _parser() -> argparse.ArgumentParser:
     serve.set_defaults(handler=_serve)
 
     run = commands.add_parser("run", help="run an agent as a scheduled program (no signed-in user)")
-    run.add_argument("agent", choices=["diagnostics"], help="the agent to run")
+    run.add_argument(
+        "agent",
+        choices=["diagnostics", "call-summary"],
+        help="the agent to run; call-summary reads its transcript as JSON on standard input",
+    )
     run.set_defaults(handler=_run_agent)
 
     purge = commands.add_parser("purge", help="delete run rows older than Retention:RunDays now")
@@ -90,6 +97,8 @@ def _run_agent(arguments: argparse.Namespace) -> int:
     ``AICALLPIPE``, the service name in ``updated_at``. Calls no NovaDhruv API."""
     services = build_services(arguments.settings)
     try:
+        if arguments.agent == "call-summary":
+            return asyncio.run(_run_call_summary(services))
         return asyncio.run(_run_diagnostics(services))
     finally:
         services.purger.wait(timeout_seconds=300)  # let a started purge finish before exiting
@@ -125,6 +134,13 @@ async def _run_diagnostics(services: Services) -> int:
     print(f"model_cost_amount: {output.model_cost_amount} {output.model_cost_currency_code}")
     print(f"correlation_id: {correlation_id}")
     return EXIT_OK
+
+
+async def _run_call_summary(services: Services) -> int:
+    try:
+        return await run_call_summary(services, sys.stdin.buffer)
+    finally:
+        await services.close()
 
 
 def _purge(arguments: argparse.Namespace) -> int:

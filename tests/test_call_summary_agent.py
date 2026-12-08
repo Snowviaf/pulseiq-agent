@@ -318,7 +318,11 @@ def test_a_language_other_than_english_gives_a_warning(language: str | None, war
         "Here is the summary you asked for.",
         "{not json",
         json.dumps({"sections": []}),  # no headline
-        json.dumps({**REPLY, "sections": [{"section_code": "party", "state_code": "maybe"}]}),
+        json.dumps({**REPLY, "headline": ""}),
+        json.dumps({**REPLY, "headline": 42}),
+        json.dumps({"headline": "x"}),  # no sections list
+        json.dumps({"headline": "x", "sections": {"party": []}}),
+        json.dumps(["not", "an", "object"]),
         "",
     ],
 )
@@ -424,3 +428,130 @@ def test_the_agent_identity() -> None:
         "1.0.0",
         "v1",
     )
+
+
+# --- Word boundaries and dashes (expert ruling X78) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("quote", "text"),
+    [
+        ("nine thousand", "our budget is ninety-nine thousand rupees"),
+        ("ten days", "it was often days before they replied"),
+        ("no children", "there are casino children areas"),
+        ("s the two of us", "it's the two of us"),
+        ("NINE THOUSAND", "our budget is ninety-nine thousand rupees"),  # forgiving path too
+        ("Ten days,", "it was often days before they replied"),
+    ],
+)
+def test_a_quote_that_starts_or_ends_inside_a_word_is_not_found(quote: str, text: str) -> None:
+    assert locate(quote, text) is None
+
+
+def test_a_later_occurrence_on_word_boundaries_is_taken_when_the_first_is_inside_a_word() -> None:
+    text = "it was often days before, then ten days later they replied"
+
+    span = locate("ten days", text)
+
+    assert span is not None
+    assert span.start == text.index("then ten") + len("then ")
+    assert text[span.start : span.end] == "ten days"
+
+
+@pytest.mark.parametrize(
+    ("quote", "text", "found"),
+    [
+        ("two week", "a two-week trip in May", "two-week"),
+        (
+            "Kerala for two weeks",
+            "thinking of Kerala—for two weeks at Easter",
+            "Kerala—for two weeks",
+        ),
+        (
+            "Kerala for two weeks",
+            "thinking of Kerala \u2013 for two weeks",
+            "Kerala \u2013 for two weeks",
+        ),
+        ("Kerala", "we loved Kerala—the backwaters", "Kerala"),
+        (
+            "ninety-nine thousand",
+            "our budget is ninety-nine thousand rupees",
+            "ninety-nine thousand",
+        ),
+    ],
+)
+def test_a_hyphen_or_dash_counts_as_spacing(quote: str, text: str, found: str) -> None:
+    span = locate(quote, text)
+
+    assert span is not None
+    assert text[span.start : span.end] == found
+
+
+# --- One bad value does not throw away a paid reply (expert ruling X79) -------------------------
+
+
+def _one_section(*items: Any, **section: Any) -> dict[str, Any]:
+    return {
+        "headline": "x",
+        "sections": [{"section_code": "budget", "state_code": "mentioned", "items": list(items),
+                      **section}],
+    }  # fmt: skip
+
+
+def test_an_unknown_doubt_code_marks_the_item_with_the_general_warning() -> None:
+    output, _ = _summarise(_one_section(_item("About nine thousand.", "nine thousand pounds",
+                                              doubt_code="garbled")))  # fmt: skip
+    item = _section(output, "budget").items[0]
+
+    assert item.low_confidence_ind is True
+    assert item.evidence  # its quote was found
+    assert [(w.warning_code, w.section_code) for w in output.summary.warnings] == [
+        ("needs_checking", "budget")
+    ]
+
+
+@pytest.mark.parametrize("state", ["maybe", None, 7, "not_mentioned"])
+def test_the_models_state_code_is_ignored(state: Any) -> None:
+    reply = _one_section(_item("About nine thousand.", "nine thousand pounds"))
+    if state is None:
+        del reply["sections"][0]["state_code"]
+    else:
+        reply["sections"][0]["state_code"] = state
+
+    output, _ = _summarise(reply)
+
+    assert _section(output, "budget").state_code == "mentioned"
+
+
+def test_items_of_a_bad_shape_are_dropped_counted_and_the_rest_kept(
+    captured_logs: io.StringIO,
+) -> None:
+    reply = _one_section(
+        _item("", "nine thousand pounds"),
+        _item("x" * 1001, "nine thousand pounds"),
+        "not an object",
+        {"quotes": ["nine thousand pounds"]},  # no text
+        _item("About nine thousand.", "nine thousand pounds"),
+        _item("Rough figure.", 42, ["list"], "a rough figure"),  # non-text quotes skipped
+    )
+    reply["sections"].append("not a section")
+    reply["sections"].append({"state_code": "mentioned", "items": []})  # no section_code
+
+    output, _ = _summarise(reply)
+    items = _section(output, "budget").items
+
+    assert [item.text for item in items] == ["About nine thousand.", "Rough figure."]
+    assert items[1].evidence[0].quote_text == "a rough figure"
+    logged = captured_logs.getvalue()
+    assert '"dropped_items": 4' in logged
+    assert '"dropped_sections": 2' in logged
+
+
+def test_typed_values_of_the_wrong_kind_are_dropped_not_fatal() -> None:
+    reply = {**REPLY, "party": "two adults", "budget": ["9000"], "travel_dates": None}
+
+    output, _ = _summarise(reply)
+
+    assert output.summary.values.party is None
+    assert output.summary.values.budget is None
+    assert _section(output, "customer_intent").items

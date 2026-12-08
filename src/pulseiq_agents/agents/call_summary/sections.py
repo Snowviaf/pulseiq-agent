@@ -48,6 +48,9 @@ UNCLEAR_AUDIO: Final = "unclear_audio"
 AMBIGUOUS_VALUE: Final = "ambiguous_value"
 SHORT_CALL: Final = "short_call"
 LANGUAGE_NOT_ENGLISH: Final = "language_not_english"
+NEEDS_CHECKING: Final = "needs_checking"
+"""The general warning: the model doubted an item for a reason it named outside the list (X79)."""
+DOUBT_CODES: Final = (UNCLEAR_AUDIO, AMBIGUOUS_VALUE)
 
 SHORT_CALL_HEADLINE: Final = "Too short to summarise"
 
@@ -68,6 +71,8 @@ def warning_message(warning_code: str, section_title: str | None) -> str:
         return f"{where}: a number, date or name was ambiguous. Check it before relying on it."
     if warning_code == SHORT_CALL:
         return "The call was too short to summarise."
+    if warning_code == NEEDS_CHECKING:
+        return f"{where}: a point needs checking against the transcript."
     if warning_code == LANGUAGE_NOT_ENGLISH:
         return "The call was not in English, so this summary may be less reliable."
     return "Check this against the transcript."

@@ -34,7 +34,7 @@ from pulseiq_agents.agents.call_summary.models import (
     CallSummaryOutput,
     ModelReply,
     Party,
-    ReplySection,
+    ReplyItem,
     RunInfo,
     StoredEvidence,
     StoredItem,
@@ -146,37 +146,47 @@ def parse_reply(reply_text: str) -> ModelReply:
 
 def assemble(reply: ModelReply, text: str, language_code: str | None) -> StoredSummary:
     """The stored summary from the reply: sections in order, the evidence check, warnings."""
-    by_code: dict[str, ReplySection] = {}
-    unknown = 0
+    by_code: dict[str, list[ReplyItem]] = {}
+    dropped_sections = dropped_items = 0
     for section in reply.sections:
-        if section.section_code in s.SECTION_CODES and section.section_code not in by_code:
-            by_code[section.section_code] = section
-        else:
-            unknown += 1
-    if unknown:
-        _log.info("Call summary reply had sections dropped", extra={"dropped_sections": unknown})
+        code = section.get("section_code") if isinstance(section, dict) else None
+        if code not in s.SECTION_CODES or code in by_code:
+            dropped_sections += 1
+            continue
+        raw_items = section.get("items")
+        by_code[code] = []
+        for raw in raw_items if isinstance(raw_items, list) else []:
+            try:
+                by_code[code].append(ReplyItem.model_validate(raw))
+            except ValidationError:
+                dropped_items += 1
+    if dropped_sections or dropped_items:
+        _log.info(
+            "Call summary reply had parts dropped",
+            extra={"dropped_sections": dropped_sections, "dropped_items": dropped_items},
+        )
 
     stored: list[StoredSection] = []
     warnings: list[StoredWarning] = []
     quotes_kept = quotes_dropped = 0
     for code in s.SECTION_CODES:
-        found = by_code.get(code)
         items: list[StoredItem] = []
         section_warnings: list[str] = []
-        for item in found.items if found is not None else []:
+        for item in by_code.get(code, []):
             evidence: list[StoredEvidence] = []
-            for quote in item.quotes[:MAX_QUOTES_PER_ITEM]:
+            for quote in item.quote_texts()[:MAX_QUOTES_PER_ITEM]:
                 span = locate(quote, text)
                 if span is None:
                     quotes_dropped += 1
                     continue
                 quotes_kept += 1
                 evidence.append(evidence_at(text, span))
-            low_confidence = not evidence or item.doubt_code is not None
+            doubt = item.doubt_code
+            low_confidence = not evidence or doubt is not None
             if not evidence:
                 section_warnings.append(s.QUOTE_NOT_FOUND)
-            if item.doubt_code is not None:
-                section_warnings.append(item.doubt_code)
+            if doubt is not None:
+                section_warnings.append(doubt if doubt in s.DOUBT_CODES else s.NEEDS_CHECKING)
             owner = item.owner_code if code == s.OWNER_SECTION else None
             items.append(
                 StoredItem(

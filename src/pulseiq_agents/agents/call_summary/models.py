@@ -11,7 +11,7 @@ Every model here holds client words: none of them shows its text in ``repr``.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,36 +41,37 @@ class CallSummaryInput(BaseModel):
 
 # --- The model's reply (prompts/v1/instructions.md describes it) --------------------------------
 
-DoubtCode = Literal["unclear_audio", "ambiguous_value"]
-
 
 class ReplyItem(BaseModel):
+    """One item as the model sent it. Only ``text`` must have the agreed shape; anything else
+    that is wrong is read as absent (expert ruling X79)."""
+
     model_config = ConfigDict(extra="ignore")
 
-    text: str = Field(min_length=1, max_length=1000)
-    quotes: list[str] = Field(default_factory=list)
-    owner_code: str | None = None
-    doubt_code: DoubtCode | None = None
+    text: str = Field(min_length=1, max_length=1000, strict=True)
+    quotes: Any = None
+    owner_code: Any = None
+    doubt_code: Any = None
 
-
-class ReplySection(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    section_code: str
-    state_code: Literal["mentioned", "not_mentioned"]
-    items: list[ReplyItem] = Field(default_factory=list)
+    def quote_texts(self) -> list[str]:
+        """The quotes that are text; anything else in the list is skipped."""
+        quotes = self.quotes if isinstance(self.quotes, list) else []
+        return [quote for quote in quotes if isinstance(quote, str)]
 
 
 class ModelReply(BaseModel):
-    """The JSON object the prompt asks for. Unknown keys are ignored; a wrong shape is unusable."""
+    """The JSON object the prompt asks for. Unusable only when it is not a JSON object, or has no
+    headline or no sections list (X79); sections, items and typed values are read one by one, and
+    one bad value drops only itself. The model's ``state_code`` is never used: a section is
+    mentioned exactly when it has items."""
 
     model_config = ConfigDict(extra="ignore")
 
-    headline: str = Field(min_length=1)
-    sections: list[ReplySection]
-    party: dict[str, object] | None = None
-    travel_dates: dict[str, object] | None = None
-    budget: dict[str, object] | None = None
+    headline: str = Field(min_length=1, strict=True)
+    sections: list[Any]
+    party: Any = None
+    travel_dates: Any = None
+    budget: Any = None
 
     def __repr__(self) -> str:
         return f"ModelReply(sections={len(self.sections)})"

@@ -1,4 +1,4 @@
-# Resume prompt: pulseiq-agents, M1-S0 and M1-S1 Stage 0 (sessions of 4, 7 and 8 Dec 2026)
+# Resume prompt: pulseiq-agents, M1-S0 and M1-S1 (sessions of 4, 7 and 8 Dec 2026)
 
 Paste this into a new session to carry on. It says who you are, where things stand, what the expert has ruled, and what to watch for. Last updated 8 Dec 2026.
 
@@ -237,24 +237,29 @@ The verified zips are cached in the session scratchpad (`...\scratchpad\dl\pg` a
 
 ---
 
-## M1-S1 (call summary): Stage 0 sent on 8 Dec 2026, waiting for "go"
+## M1-S1 (call summary): built on the CRM fake, 8 Dec 2026 (tasks 2 to 9)
 
-The expert's S1 prompt (X57) allows S1 to start before S0 is signed off, but **no code until the expert answers the Stage 0 reply with "go"**. A bare "go" from RJ is not that answer: the expert's reply comes relayed, with answers to the questions. The Stage 0 reply was given in chat (not saved as a file); its main points:
+The expert gave "go" for tasks 2 to 9 on the fake (log round 13). Documents: card `docs\delivery\M1-S1.md` (estimate 7 man-days), contract `docspi\openapi-pulseiq-agents.call-summary.yaml` (0.2.0, not issued, merged here), technical notes `docspi\call-summary-technical-notes.md` (v0.4), CRM contract 0.6.1.
 
-- **Documents read:** card `docs\delivery\M1-S1.md` (draft v0.1), contract `docs\api\openapi-pulseiq-agents.call-summary.yaml` (0.2.0), technical notes `docs\api\call-summary-technical-notes.md` (v0.3), CRM contract `expert\calltyperegister\api\openapi-Nova.CRM.Api.calltyperegister.yaml` (header says 0.6.1), CRM technical notes section 17, discussion log rounds 11 and 12 (X57 to X59).
-- **14 questions**, the main ones: Q1 fake to CRM 0.6.1 (prompt says 0.6.0); Q2 **registry column 1234 is claimed by both our patch 04 and CRM's `view_source_code`** (CRM notes line 367); Q3 card check 8 should say three view-log rows, not two; Q4 unique key on (`tenant_id`, `transcript_id`) without `branch_code`; Q5 no in-process retry, one attempt per pipeline call, 3 attempts counted in `attempt_count`; Q6 accept that the gateway records a run as succeeded before the agent finds the JSON unusable; Q7 other operations answer 404 when `summaries_enabled` is false; Q9 a new 502 `crm-unavailable`; Q10 does Nova.CRM.Api accept our token's audience; Q11 count words ourselves on both paths; Q12 golden-set format; Q13 write prompt v1 before the AI team's prompt arrives; Q14 five routes, not four.
-- **Section 11 answers:** a long-call row is about 19 KB on MSSQL (estimate, not a real row); STUK's yearly count is unknown (DBA to query); proposed `Retention:SummaryDays` default 730. Background work runs on an app-owned task set, cancelled at shutdown, so a stopped summary stays `summarising` and its claim times out; claim timeout must exceed `Model:TimeoutSeconds` + 60 s; a model call cut off mid-way writes no run row (known gap). Eight contract changes proposed (nullable `model_name`/`prompt_version` on `SummaryRun`, 502, required `Retry-After`, page size 25, 404 when disabled, 400 on an unknown status filter, general 409 wording, S0 servers).
-- **Names (provisional, as X56):** table 245 `pulseiq_agents_summary`; columns 1244 to 1249 `claimed_on`, `summary_json`, `headline`, `warning_count`, `failure_message_code`, `summarised_on`; reuse `transcript_id`, `status_code`, `attempt_count`, `content_hash` (instead of `body_hash`), `run_id`, and patch 04's `caller_code`, `failure_class_code`, `ai_agent_version`, `prompt_version`, `model_name`.
-- **Estimate 7 man-days** against the card's 5. **No new libraries.**
-- **Not testable here:** real CRM reads, the golden set, a real model call (no key), MSSQL, the pipeline on STUK, log search on the box.
+**Commits:** `a0f3597` patch 04 to columns 1235-1244 (X61) · `a8f9b38` task 2 contract · `1f91935` task 3 CRM client · `ec7c6f7` task 4 summary table, patch 06 · `b0ad771` patch 01 CRM row (X76) · `57630df` task 5 agent · `3e7e38a` task 6 operations · `71977a5` fixes X78/X79 · `ff07649` task 7 pipeline command · `59d4e84` task 8 golden set · task 9 self-verify (this commit).
+
+**Where things are (S1):** `platform/crm/` (live + fake, `CrmService:Mode`), `platform/db/summary_sql.py` and each dialect's summary methods (V002), `agents/call_summary/` (agent, evidence check, presentation, workflow, golden, prompts/v1), `api/routes/call_summary.py`, `api/background.py` (task set), `api/poll_record.py`, `cli/call_summary.py` (exit codes 0/3/4/5/6/7), `cli/golden_set.py`, `evidence/test_summary_table.py`, `evidence/test_summary_hard_kill.py` (+ `hard_kill_child.py`), handover patch 06 (registry, apply after 04).
+
+**Last results (8 Dec):** unit run 383 passed; ruff and mypy clean (74 files); CONTRACT CHECK PASSED (0 differences, all five operations compared); naming registry 0 missing; evidence postgres and mariadb passed locally (5 tests each, incl. summary race, late finish, hard kill); mssql and cipher not run (settings missing).
+
+**Rulings of 8 Dec (X60 to X81):** X60 CRM 0.6.1. X61 CRM keeps column 1234; ours from 1235, tables from 244; S1 table 245, columns 1245-1250 (provisional). X62 `Retention:SummaryDays` default 0. X63 unique (tenant_id, transcript_id). X64 no retry in the service; pipeline exit codes. X65 unusable reply: run row succeeded, summary failed. X66 summaries off: 404 on four, command skipped. X67 CRM error mapping (502 crm-unavailable, 401, 429, 404, 400 on to_date). X68 token forwarded unchanged; CRM's acceptance owed by the NovaDhruv API team. X69 token-life check stays. X70 words counted by us. X71 app task set, limit 4, start-up refusal, lock_ver; known gap accepted; three proofs. X72 golden set form (AI team to agree). X73 prompt v1 now. X74 small points, names. X75 six task-4 choices accepted (text not jsonb, width 30, utf8mb4...). X76 patch 01 CRM row. X77 post-check for older SQL Server. X78 quotes on word boundaries; hyphen/dash as spacing. X79 one bad value never sinks a paid reply. X80 eight task-6 choices accepted incl. the public `refuse_if_daily_limit_reached`. X81 install guide: `Model:TimeoutSeconds` 180 on the box.
+
+**Not run / owed for S1:** real CRM reads (STUK, week of 14 Dec at the earliest) and CRM's acceptance of our token (X68); a real model call (no key); the golden set (STUK; AI team to agree the form); the AI team's present prompt (prompt v1 to be revised); MSSQL V002 by the DBA and the MSSQL evidence run by DevOps; HTTPS (the browser calls this service); the DBA's yearly transcript count (retention); card check 14 and the whole test card on the box.
 
 ---
 
 ## Next steps, in order
 
-1. **Wait for the expert's answer to the S1 Stage 0 reply.** On "go", build S1 to the answers. The local service trial is **cleaned up** (checked 8 Dec 2026: `pulseiq-agents` service absent, machine-wide `ENCRYPTION_KEY` cleared); tell the expert.
-2. **When DevOps send the STUK staging output** (MSSQL evidence run; card checks 1 to 3 with `check-service.ps1 -Port 6220`): report it item by item. You never run either yourself.
-3. **When the team's Postgres and MariaDB test tenants are available:** the evidence run on each (`PULSEIQ_TEST_POSTGRES`, `PULSEIQ_TEST_MARIADB`, admin login), reported per item.
-4. **When the nova-cipher sample arrives:** put it in `evidence/fixtures/nova_cipher_sample.json` (throwaway key, expected text; nothing else), then run `uv run pytest evidence --items cipher`. Then also remove the guard case `test_a_missing_cipher_sample_fails_the_evidence_run_and_names_it`, which fails on purpose once the sample exists.
-5. **When the certificate source arrives:** build HTTPS with the accepted two-server design, and remove the `Server:HttpsPort` refusal in `platform/config.py`.
-6. **After sign-off:** the handover patches are applied (by whoever the expert names), and the portfolio row status changes. S1 may run alongside (X57), once the expert says "go".
+1. **Wait for the expert's review of tasks 7 to 9** (report given in chat on 8 Dec). S1's self-verify is done on the fake; the card goes to RJ after the expert accepts it.
+2. **When Nova.CRM.Api's two reads are on STUK:** report every difference from the fake before switching `CrmService:Mode` to `Live` (technical notes section 2).
+3. **When a model key arrives:** run made-up long transcripts through the real model; settle `Model:TimeoutSeconds` (X81); check prompt v1's replies against the evidence check.
+4. **When DevOps send STUK staging output** (MSSQL evidence run, now 5 tests; card checks): report item by item. You never run either yourself.
+5. **When the team's Postgres and MariaDB test tenants are available:** the evidence run on each, reported per item.
+6. **When the nova-cipher sample arrives:** put it in `evidence/fixtures/nova_cipher_sample.json`, run `uv run pytest evidence --items cipher`, then remove `test_a_missing_cipher_sample_fails_the_evidence_run_and_names_it`.
+7. **When the certificate source arrives:** build HTTPS with the accepted two-server design, and remove the `Server:HttpsPort` refusal in `platform/config.py`.
+8. **After sign-off:** the handover patches (01 to 06; 06 after 04) are applied by whoever the expert names.

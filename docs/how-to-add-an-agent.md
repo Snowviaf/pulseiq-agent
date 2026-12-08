@@ -63,6 +63,16 @@ The agent does not know who calls it. Each caller builds a `RunContext` and call
 - **API** (`api/routes/<area>.py`): a `POST` route under `/api/v1/`. Its request model extends `RequestContext` (never redeclare its seven fields; a filter is `filter_company_code`). It takes `principal: Caller`. It builds the context from the token (tenant and user), the body (company, branch, `ip_address` as the origin) and `request.state.correlation_id`, with caller code `api`. Add the operation to the OpenAPI contract **in the same commit**, then run the contract checks (step 7).
 - **Command line** (`cli/main.py`): a `run <code>` choice. It builds the context from `ServiceIdentity`, with user `JOB_USER_CODE` (`AICALLPIPE`), caller code `job`, origin `SERVICE_NAME` and a new correlation id. It calls no NovaDhruv API.
 
+### Work that outlives the request (`call_summary` shows how)
+
+When the work takes longer than a request should wait (a model call on a long text), answer at once and do the work in the background, as Summarise now does:
+
+- **Claim before the work**, in your own table, with a `lock_ver` and a claim time (`agents/call_summary/workflow.py`). The claim is what stops two runs doing the same work; the finish writes only at the claim's `lock_ver`, so a late run cannot overwrite a newer claim.
+- **Run it on the app's own task set** (`api/background.py`), never Starlette's per-request background tasks: those hold up a stop. The set limits how many run at once and cancels them when the service stops. A cancelled run writes nothing; its claim times out and the work becomes startable again.
+- **Check what must refuse before the claim** (the token's remaining life, `refuse_if_daily_limit_reached` on the gateway), so a refusal leaves nothing claimed.
+- **Share the steps with the command-line caller** (`cli/call_summary.py` uses the same workflow), so both paths follow one rule.
+- **Client words** go only in your table's own columns and the 200 response. Give every model that holds them a `__repr__` that leaves them out, and test that no log line, span, error body or run row carries them (`tests/test_privacy.py`).
+
 ## 6. Test it
 
 - Unit tests use `tests/models.py` (`ScriptedModel`, PydanticAI's `FunctionModel`): no network, no key. Cover success, the reply your agent cannot use, and each caller.
@@ -76,4 +86,7 @@ uv run ruff check src tests
 uv run mypy
 uv run pytest
 uv run python tools/check_contract.py      # lint with the Nova Spectral rules, then compare with FastAPI's spec
+uv run python tools/check_naming_registry.py   # every table and column name registered, or added by a handover patch
 ```
+
+A new table or column needs a migration per dialect (`platform/db/migrations/<dialect>/V00n__*.sql`), the MSSQL grants and post-check for the DBA (`db/mssql/`), its evidence test on a real database (`evidence/`), and its names in a naming-registry handover patch.

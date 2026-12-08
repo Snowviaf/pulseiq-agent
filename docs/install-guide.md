@@ -4,7 +4,7 @@ One Python process. It listens on its own port, like the .NET services, with not
 
 It runs as the Windows service `pulseiq-agents` (section 4.2), hosted by pywin32.
 
-> **Not in this version: HTTPS.** TLS waits for the certificate source (Stage 0 reply, section 3.2).
+> **Not in this version: HTTPS.** TLS waits for the certificate source (Stage 0 reply, section 3.2). The My calls screen calls this service from the browser, so its test card needs HTTPS first.
 
 ## 1. Prerequisites (once per server)
 
@@ -15,7 +15,7 @@ It runs as the Windows service `pulseiq-agents` (section 4.2), hosted by pywin32
 | Microsoft ODBC Driver 18 for SQL Server (MSSQL installations only) | The MSSQL database driver | `Get-OdbcDriver -Name "ODBC Driver 18 for SQL Server"` |
 | Outbound HTTPS to the model provider (`api.anthropic.com:443`) | Model calls | Card Ready item |
 | `ENCRYPTION_KEY`, machine-wide | Decrypts the encrypted settings; the same key the .NET services use | `setx ENCRYPTION_KEY "<key>" /M` (never in a file) |
-| The DBA's script and grants (MSSQL) | The service refuses to start without its tables | `db/mssql/README.md` |
+| The DBA's scripts and grants, V001 and V002 (MSSQL) | The service refuses to start without its tables | `db/mssql/README.md` |
 
 ## 2. Install
 
@@ -41,9 +41,15 @@ Every setting is in `appsettings.json` beside the service (start from `appsettin
 | `Model:ApiKey` | **Encrypted.** The installation's model key. |
 | `Model:DailyCostLimit` | US dollars per tenant day. `0` refuses every model call. |
 | `Model:Prices` | US dollars per million tokens, for the configured `Model:Name`. |
+| `Model:TimeoutSeconds` | **Set `180` on the box** (expert ruling X81). The default, 60, may be too short for a summary of a long call; 180 stays until a real model run on a long transcript settles the number. With call summaries on, `CallSummary:ClaimTimeoutMinutes` must be more than this plus 60 seconds (10 minutes is). |
 | `ServiceIdentity:*` | Tenant, company and branch that scheduled programs run under. |
 | `ServiceIdentity:TenantId` | Also the one tenant this installation serves: a sign-in token for any other tenant is refused (403). Must be the tenant id exactly as CommonUX puts it in tokens (case counts). |
 | `Retention:RunDays` | Days of run rows kept (default 400). |
+| `Retention:SummaryDays` | Days a call summary is kept after its last change. Default `0`: never purged, until the DBA's count of a year's transcripts settles it (X62). |
+| `CallSummary:SummariesEnabled` | `false` until the call summary is switched on (section 4.3). While false, My calls says so and the other call-summary operations answer 404. |
+| `CallSummary:*` (others) | The defaults are the agreed ones (range 7 and 31 days, page 25, refresh 20 s, poll window 30 min, claim timeout 10 min, 3 pipeline attempts, short call under 40 words, 4 summaries at once). `SectionTitles` changes a section's heading without a release. `GoldenSetFolder` is the golden set's folder on STUK. |
+| `CrmService:BaseUrl` | Loopback HTTP to Nova.CRM.Api: `http://localhost:6204` (staging), `http://localhost:6104` (live). Needed when call summaries are on. |
+| `CrmService:Mode` | `Live` on every box. `Fake` serves made-up calls and is for a developer's machine only. |
 | `Logging:Directory` | Where the rotating log files go (`pulseiq-agents.log`). |
 | `OpenTelemetry:OtlpEndpoint` | Empty = off. An OTLP **HTTP** endpoint (usually port 4318), not the gRPC 4317 the .NET services use. |
 | `Server:HttpPort` | `6220` staging, `6120` live. |
@@ -56,7 +62,7 @@ $env:ENCRYPTION_KEY = "<key>"; dotnet run --project src/tools/Nova.Cipher/Nova.C
 
 The service decrypts every secret when it starts and refuses to start if any fails. It also opens the database connection at start-up, because a wrong key can decrypt to garbage instead of failing.
 
-**Postgres and MariaDB only:** create the tables with `pulseiq-agents migrate`. Give it the admin connection string, encrypted, for that command only: `$env:PULSEIQ_AGENTS_ADMIN_CONNECTION_STRING = "<encrypted>"; uv run pulseiq-agents migrate`. Then run `db/postgres/grants-V001.sql` or `db/mariadb/grants-V001.sql`. The command refuses to run on MSSQL.
+**Postgres and MariaDB only:** create the tables with `pulseiq-agents migrate`. Give it the admin connection string, encrypted, for that command only: `$env:PULSEIQ_AGENTS_ADMIN_CONNECTION_STRING = "<encrypted>"; uv run pulseiq-agents migrate`. Then run `db/postgres/grants-V001.sql` and `grants-V002.sql`, or the `db/mariadb` ones. The command refuses to run on MSSQL.
 
 ## 4. Run and check it works
 
@@ -70,6 +76,8 @@ curl http://localhost:6220/health            # {"status":"Healthy"}
 curl http://localhost:6220/health/db         # "database":"nova_pulseiq", "reachable":true
 uv run pulseiq-agents run diagnostics        # one model call as a scheduled program: prints model, time, tokens, cost
 ```
+
+With call summaries on (section 4.3), also: `uv run pulseiq-agents run call-summary` (the pipeline's command, reads its input on standard input) and `uv run pulseiq-agents golden-set` (scores the agent on the golden set).
 
 If it will not start, it prints why and exits with code 2 (configuration, secrets or database). Code 1 means the work failed (for example, the model key was rejected). The log file has the detail, under the correlation id.
 
@@ -115,19 +123,39 @@ What the install sets up (`install/windows/pulseiq_agents_service.py`):
 
 **Remove:** `.\install\windows\remove-service.ps1` stops it, then removes the registration. The folder, settings and logs stay.
 
+### 4.3 Call summary (M1-S1): switching it on
+
+In this order, on the box:
+
+1. **The DBA** runs V002, `grants-V002.sql` and `post-check-V002.sql` (`db/mssql/README.md`); the post-check must print `PASS`. Until then, do not deploy this release: the service refuses to start without the V002 journal row.
+2. **Nova.CRM.Api's two reads** (`callTypeRegisterMyCalls`, `callTypeRegisterMyCallTranscript`) are live on the box, and the NovaDhruv API team has confirmed CRM accepts the tokens this service forwards (same issuer and audience).
+3. Set `CrmService:BaseUrl`, `Model:TimeoutSeconds` = `180`, then `CallSummary:SummariesEnabled` = `true`, and restart the service. If the claim timeout is not above the model timeout plus 60 seconds, or the CRM address is missing, it refuses to start and says which.
+
+**The pipeline's step 3** (the AI team) runs, for each transcript it stores:
+
+```powershell
+'{"transcript_id": "<uuid>", "text": "<the transcript>", "language_code": "en"}' | uv run pulseiq-agents run call-summary
+```
+
+The input goes on standard input only, never as an argument or a file. It prints one line of JSON (no words from the call) and exits with: `0` done, `3` skipped (already summarised or being summarised, or summaries off), `4` failed but worth retrying later, `5` failed for good, `6` daily AI limit reached (try tomorrow), `7` the input is not the agreed JSON, `2` cannot start. It never retries by itself.
+
+**The golden set** (STUK only; after every prompt change): `uv run pulseiq-agents golden-set --report golden-report.json`, with `CallSummary:GoldenSetFolder` set to the folder of JSON files. It prints a score per section (numbers only) and writes the same as JSON. Its model calls count towards the daily limit. Send the report to RJ: the expert sets the pass marks from the first run.
+
+**If summarising is stopped half-way** (the service is stopped or restarted, or its process ends), that call shows as being summarised until the claim timeout (10 minutes) has passed; then "Summarise now" is offered again and works. Nothing needs cleaning up.
+
 ## 5. Roll back
 
 1. `Stop-Service pulseiq-agents`.
 2. Put the previous release's folder back, or `git checkout <previous tag>` and run `uv sync --frozen --no-dev`.
 3. Run `.\install\windows\remove-service.ps1`, then the previous release's `.\install\windows\install-service.ps1`, then `Start-Service pulseiq-agents`.
 
-The database is unchanged by a rollback. V001 only adds this service's own two tables, which nothing else reads. To remove the service entirely, the DBA drops `nova_pulseiq.dbo.pulseiq_agents_run` and `nova_pulseiq.dbo.migration_journal_pulseiq_agents`, and nothing else.
+The database is unchanged by a rollback. V001 and V002 only add this service's own three tables, which nothing else reads; a release before M1-S1 ignores `pulseiq_agents_summary`. To switch the call summary off without a rollback, set `CallSummary:SummariesEnabled` to `false` and restart. To remove the service entirely, the DBA drops `nova_pulseiq.dbo.pulseiq_agents_summary`, `nova_pulseiq.dbo.pulseiq_agents_run` and `nova_pulseiq.dbo.migration_journal_pulseiq_agents`, and nothing else.
 
 ## 6. Evidence run on the box (MSSQL database tests; DevOps only)
 
 Proves the MSSQL script, the grants and the queries on the real server. Run by DevOps on the STUK staging box, after the DBA has run the script and the grants (`db/mssql/README.md`). The output goes back to RJ. It needs no `appsettings.json` and no `ENCRYPTION_KEY`.
 
-**What it touches:** only rows with `ai_agent_code = 'zz_db_test'`: six rows dated 1 to 3 January 2001, with small costs, used to prove the daily cost total. Being dated 2001, they can never count towards a real day. It deletes them at the start and at the end, and every statement that deletes carries that tag in its `WHERE`. It connects as `pulseiq_agents` and refuses to run as any other login.
+**What it touches:** in `pulseiq_agents_run`, only rows with `ai_agent_code = 'zz_db_test'`: six rows dated 1 to 3 January 2001, with small costs, used to prove the daily cost total. Being dated 2001, they can never count towards a real day. In `pulseiq_agents_summary`, only rows of tenant `ZZDBTEST`, used to prove the claim rules, two runs racing, and a process killed half-way through a summary (the test starts a second Python process and ends it). It deletes its rows at the start and at the end, and every statement that deletes carries its tag in its `WHERE`. It connects as `pulseiq_agents` and refuses to run as any other login.
 
 **Run it with the `pulseiq-agents` service stopped, or before the service is first started**, and with no `pulseiq-agents run` or `pulseiq-agents purge` command running. A real run row written between the test's two cost totals would fail the test wrongly, and so would the service's own retention purge, which deletes the 2001 rows.
 
@@ -146,9 +174,9 @@ Remove-Item Env:PULSEIQ_TEST_MSSQL
 ================================ evidence items ================================
 postgres  not requested
 mariadb   not requested
-mssql     passed (2 tests; cost sum and boundaries proved on a real database)
+mssql     passed (5 tests; cost sum and boundaries proved on a real database; hard kill mid-summary leaves the claim to time out; summary claim race and late finish proved)
 cipher    not requested
-2 passed, 5 deselected
+5 passed, 11 deselected
 ```
 
 Anything else is a fail: send the whole output. `MISSING: PULSEIQ_TEST_MSSQL` means the variable is not set in this session.
@@ -159,4 +187,8 @@ Anything else is a fail: send the whole output. `MISSING: PULSEIQ_TEST_MSSQL` me
 SELECT COUNT(*) AS test_rows_left
 FROM nova_pulseiq.dbo.pulseiq_agents_run
 WHERE ai_agent_code = N'zz_db_test';
+
+SELECT COUNT(*) AS test_summary_rows_left
+FROM nova_pulseiq.dbo.pulseiq_agents_summary
+WHERE tenant_id = N'ZZDBTEST';
 ```

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import io
 import logging
+import time
+from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -21,7 +23,8 @@ from pydantic_ai.exceptions import ContentFilterError
 
 from pulseiq_agents.agents.diagnostics import DEFINITION
 from pulseiq_agents.api.app import create_app
-from pulseiq_agents.platform.config import Settings
+from pulseiq_agents.platform.config import Settings, load_settings
+from tests.conftest import settings_document, write_settings
 from tests.models import REPLY_TEXT, ScriptedModel
 from tests.support import make_services, make_token
 
@@ -124,3 +127,70 @@ def test_any_logger_passing_exc_info_gets_type_and_place_only(captured_logs: io.
     assert '"error_type": "builtins.ValueError"' in logs
     assert REPLY_TEXT not in logs
     assert "Traceback" not in logs
+
+
+def test_no_client_words_in_logs_or_traces_through_the_call_summary(
+    tmp_path: Path, captured_logs: io.StringIO
+) -> None:
+    """M1-S1 self-verify: the transcript, quotes, headline and client name reach no log line and
+    no span, through the list, the open, Summarise now (the model call included) and the poll."""
+    from tests.test_call_summary_api import CLIENT_WORDS, LONG, REPLY, TEXT, TODAY, _fake_crm
+
+    settings = load_settings(
+        write_settings(
+            tmp_path,
+            settings_document(CallSummary={"SummariesEnabled": True}, CrmService={"Mode": "Fake"}),
+        ),
+        {},
+    )
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    model = ScriptedModel(reply=REPLY)
+    services = make_services(
+        settings, model=model, tracer=provider.get_tracer("test"), crm=_fake_crm()
+    )
+    body = {**BODY, "ip_address": "203.0.113.42"}
+    headers = {"Authorization": f"Bearer {make_token()}"}
+    today = TODAY.isoformat()
+
+    with TestClient(create_app(services)) as client:
+        client.post(
+            "/api/v1/call-summary/calls",
+            json={**body, "from_date": today, "to_date": today},
+            headers=headers,
+        )
+        client.post(
+            "/api/v1/call-summary/calls/detail",
+            json={**body, "transcript_id": LONG},
+            headers=headers,
+        )
+        client.post(
+            "/api/v1/call-summary/calls/summarise",
+            json={**body, "transcript_id": LONG},
+            headers=headers,
+        )
+        background = client.app.state.background_summaries  # type: ignore[attr-defined]
+        deadline = time.monotonic() + 10
+        while background.running and time.monotonic() < deadline:
+            time.sleep(0.02)
+        client.post(
+            "/api/v1/call-summary/calls/status",
+            json={**body, "transcript_id": LONG},
+            headers=headers,
+        )
+        opened = client.post(
+            "/api/v1/call-summary/calls/detail",
+            json={**body, "transcript_id": LONG},
+            headers=headers,
+        )
+
+    assert opened.json()["summary"] is not None  # the summary really was made
+    assert TEXT in repr(model.seen)  # and the transcript really reached the model
+    logs = captured_logs.getvalue()
+    spans = _span_text(exporter)
+    assert "Call summary attempt finished" in logs
+    assert "chat claude-opus-5-5" in spans
+    for words in (*CLIENT_WORDS, "Family of four", "we were thinking", TEXT[:40]):
+        assert words not in logs, words
+        assert words not in spans, words

@@ -1,9 +1,9 @@
 diff --git b/openapi/openapi-pulseiq-agents.yaml b/openapi/openapi-pulseiq-agents.yaml
 new file mode 100644
-index 0000000..26d64ca
+index 0000000..e099318
 --- /dev/null
 +++ b/openapi/openapi-pulseiq-agents.yaml
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,1345 @@
 +openapi: 3.1.0
 +
 +# ─────────────────────────────────────────────────────────────────────────────
@@ -11,7 +11,11 @@ index 0000000..26d64ca
 +#
 +# Standard:   docs/core/nova-openapi-contract-standard.md (novadhruv repository)
 +# Wire rules: docs/lovable-docs/lovable-api-verification.md
-+# Sprint:     expert/pulseiq-platform/docs/delivery/M1-S0.md
++# Sprints:    expert/pulseiq-platform/docs/delivery/M1-S0.md, M1-S1.md
++# Call summary (M1-S1): merged from the expert copy
++#             expert/pulseiq-platform/docs/api/openapi-pulseiq-agents.call-summary.yaml (0.2.0,
++#             8 Dec 2026, log X60 to X74). Its /health and /health/db stand-ins are not merged:
++#             this file's own are the built ones.
 +#
 +# Published beside the .NET contracts as openapi/openapi-pulseiq-agents.yaml, so the
 +# _shared/ references resolve there. The source of truth is this file in the
@@ -20,12 +24,13 @@ index 0000000..26d64ca
 +
 +info:
 +  title: pulseiq-agents
-+  version: 0.1.0
++  version: 0.2.0
 +  description: >-
 +    The AI framework service. Every AI feature of Dhruv and NovaDhruv is brought into it in
-+    planned phases. M1-S0 has no screen: it carries the health checks and one reference
-+    agent, `diagnostics`, which proves the path from a caller through the model gateway to
-+    the model and the run register.
++    planned phases. M1-S0 carries the health checks and one reference agent, `diagnostics`,
++    which proves the path from a caller through the model gateway to the model and the run
++    register. M1-S1 adds the call summary (PulseIQ Agent 1): everything the "My calls"
++    screen calls, tagged `call-summary`.
 +
 +
 +    **Sign-in.** Every `/api/v1` operation needs the NovaDhruv bearer token issued by
@@ -37,6 +42,60 @@ index 0000000..26d64ca
 +    **AI calls.** Each model call is recorded in the run register (`pulseiq_agents_run`),
 +    never with prompt text or the reply. A call is refused before the model is called when
 +    the installation's daily cost limit is reached (429).
++
++
++    ## Call summary: rules every `call-summary` operation follows
++
++
++    - **My own calls only (D17, D31).** The signed-in consultant sees the calls they were on
++    and nobody else's. Scope comes from the token; there is no consultant filter. A
++    transcript that is not on one of the caller's own calls answers 404, never 403, so the
++    screen cannot be used to discover other people's calls.
++
++    - **One tenant per installation (log X50).** Each client runs its own copy of this
++    service. A sign-in token for any other tenant is refused with 403 on every operation,
++    before anything is read or started.
++
++    - **A summary belongs to a transcript (D32).** `transcript_id` is the key the UI sends
++    back. One transcript has at most one summary. Two legs of one transferred call share one
++    transcript and therefore one summary; both consultants see it.
++
++    - **Only transcribed calls appear.** A call is listed once its recording has been
++    transcribed and matched to the call log with certainty. A call that has just ended
++    appears a few minutes later. Calls that could not be matched never appear.
++
++    - **Summaries are made in the background** by the call pipeline, a few minutes after the
++    transcript. `summary_status_code` says where a call stands. "Summarise now" lets the
++    consultant start one themselves when it is still waiting or has failed (D20).
++
++    - **Never inferred.** Every section of a summary says `mentioned` or `not_mentioned`. A
++    `not_mentioned` section is shown as such; it is never hidden and never filled with a
++    guess.
++
++    - **Evidence is checked by the server.** Every `evidence` entry is a quote that the
++    server has found word for word in the transcript, with its position. An item whose quote
++    could not be found is returned with no evidence, `low_confidence_ind: true` and a
++    warning. The UI never searches the text itself to make a link.
++
++    - **Sections come from the server**, in display order, each with its code and title. The
++    list is open: a new section must not need a UI release. The UI renders what it is sent
++    and never hard-codes the list.
++
++    - **Client words are private.** The transcript and the summary contain what the client
++    said. They are never part of a list response, never in an error message, and the UI
++    never caches them beyond the open call or writes them to a debug panel or a log.
++    Opening a call is recorded in the transcript view log (who, when, which call).
++
++    - **Call times are as recorded.** `called_on` and `transcribed_on` come from the phone
++    system's call log, which stores no time zone (`AsRecordedDateTime`). Times this service
++    creates itself are UTC (`NovaUtcTimestamp`).
++
++    - **Codes are open strings.** Each `_code` field lists today's values; a value the UI
++    does not know is shown as given, never treated as an error.
++
++    - **Nothing is edited in this release of the contract.** Changing a summary and the
++    feedback it produces arrive in M1-S2. `lock_ver` is already returned so that S2 is
++    additive.
 +
 +servers:
 +  - url: http://localhost:5120
@@ -54,6 +113,8 @@ index 0000000..26d64ca
 +    description: Unversioned health checks. No token.
 +  - name: diagnostics
 +    description: The diagnostics reference agent.
++  - name: call-summary
++    description: The My calls screen (PulseIQ Agent 1).
 +
 +paths:
 +  /health:
@@ -201,6 +262,530 @@ index 0000000..26d64ca
 +        '503':
 +          $ref: '#/components/responses/ModelKeyRejected'
 +
++  /api/v1/call-summary/config:
++    post:
++      operationId: callSummaryConfig
++      tags: [call-summary]
++      summary: Get the My calls screen's settings
++      description: >-
++        Called once when the screen opens. Tenant settings; nothing here is personal. When
++        `summaries_enabled` is false the screen shows only its "not switched on" state and
++        calls nothing else; every other operation of this file then answers 404.
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              allOf:
++                - $ref: '_shared/nova-common.yaml#/components/schemas/RequestContext'
++              unevaluatedProperties: false
++            example:
++              tenant_id: STUK
++              company_code: STUK
++              branch_code: UK
++              user_id: AWALSH
++              browser_locale: en-GB
++              browser_timezone: Europe/London
++              ip_address: 203.0.113.42
++      responses:
++        '200':
++          description: The settings.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/CallSummaryConfig'
++              example:
++                summaries_enabled: true
++                default_range_days: 7
++                max_range_days: 31
++                default_page_size: 25
++                in_progress_refresh_seconds: 20
++        '400':
++          $ref: '_shared/nova-common.yaml#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '_shared/nova-common.yaml#/components/responses/Forbidden'
++        '429':
++          $ref: '_shared/nova-common.yaml#/components/responses/TooManyRequests'
++        '500':
++          $ref: '_shared/nova-common.yaml#/components/responses/ServerError'
++
++  /api/v1/call-summary/calls:
++    post:
++      operationId: callSummaryCallsList
++      tags: [call-summary]
++      summary: List my transcribed calls with the state of each summary
++      description: >-
++        The signed-in consultant's transcribed calls in a date range, newest first, each with
++        where its summary stands. Own calls only: scope comes from the token.
++
++
++        A transferred call that the consultant was on twice is listed once (one transcript,
++        one row). `headline` is one line taken from the summary and is the only client
++        wording a list ever carries; the transcript and the full summary are never in a
++        list.
++
++
++        `counts` covers the whole date range whatever the `summary_status_code` filter is,
++        so the UI can show a number on each filter.
++
++
++        The range counts both end days and may not exceed `max_range_days` (400 on
++        `to_date`). A range that holds more transcribed calls than the server's limit
++        (2,000 today) is also a 400 on `to_date`, asking for a shorter range. A
++        `summary_status_code` filter that is not one of the four values is a 400 on that
++        field. An absent `page_size` means `default_page_size`. No calls is a 200 with an
++        empty `rows`.
++
++
++        **Two reasons for an empty list that are not "no calls" (X59).**
++        `consultant_linked: false` means the signed-in user could not be tied to their
++        phone account (their user record has no email, or the email does not match the
++        phone system's sign-in name): the UI says so, and tells them to ask their
++        administrator; it never says "no calls". `transcripts_enabled: false` means call
++        transcripts are switched off for this tenant: the UI says that instead. In both
++        cases `rows` is empty and every count is 0. When both are false, the UI shows the
++        transcripts message only.
++
++
++        A call in the list can still turn out `not_available` when it is opened (its text
++        was withdrawn in between): see `callSummaryGet`.
++
++
++        While any row is `summarising`, the UI may call this again every
++        `in_progress_refresh_seconds`; otherwise it reloads only when the user asks.
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              allOf:
++                - $ref: '_shared/nova-common.yaml#/components/schemas/RequestContext'
++                - $ref: '_shared/nova-common.yaml#/components/schemas/PageRequest'
++                - $ref: '#/components/schemas/CallsListFilters'
++              unevaluatedProperties: false
++            example:
++              tenant_id: STUK
++              company_code: STUK
++              branch_code: UK
++              user_id: AWALSH
++              browser_locale: en-GB
++              browser_timezone: Europe/London
++              ip_address: 203.0.113.42
++              page_number: 1
++              page_size: 25
++              from_date: '2026-12-04'
++              to_date: '2026-12-10'
++              summary_status_code: null
++      responses:
++        '200':
++          description: One page of my calls.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/CallsPage'
++              example:
++                total_rows: 3
++                page_number: 1
++                total_pages: 1
++                consultant_linked: true
++                transcripts_enabled: true
++                counts:
++                  - summary_status_code: ready
++                    call_count: 1
++                  - summary_status_code: summarising
++                    call_count: 1
++                  - summary_status_code: pending
++                    call_count: 0
++                  - summary_status_code: failed
++                    call_count: 1
++                rows:
++                  - transcript_id: '0193a1f0-7c2e-7b41-9a6d-2f5e8c1b4a70'
++                    call_id: '7e2b9d14-3a6c-4f80-b1d5-9c0e4a7f2b63'
++                    called_on: '2026-12-10T10:42:07'
++                    direction: in
++                    duration_seconds: 1124
++                    client_display_name: Mr J Example
++                    client_number: '+44 ••• ••• 4417'
++                    summary_status_code: summarising
++                    headline: null
++                    warning_count: 0
++                    can_summarise_ind: false
++                  - transcript_id: '0193a1c4-1d9a-7e02-8f3b-6a4c0d7e5b12'
++                    call_id: '5d1a9c3e-8b2f-4c7d-a6e1-3f9b0d2c7e14'
++                    called_on: '2026-12-10T09:53:52'
++                    direction: in
++                    duration_seconds: 911
++                    client_display_name: null
++                    client_number: '+44 ••• ••• 0962'
++                    summary_status_code: ready
++                    headline: Family of four looking at two weeks in Kerala over Easter, budget about £9,000.
++                    warning_count: 1
++                    can_summarise_ind: false
++                  - transcript_id: '0193a0b2-55f1-7c9d-b204-1e7a9c3d6f08'
++                    call_id: '1c8f4a27-6e0b-4d39-8a52-f7b3d9e0c615'
++                    called_on: '2026-12-09T16:20:31'
++                    direction: out
++                    duration_seconds: 187
++                    client_display_name: Mrs A Sample
++                    client_number: '+44 ••• ••• 2230'
++                    summary_status_code: failed
++                    headline: null
++                    warning_count: 0
++                    can_summarise_ind: true
++        '400':
++          $ref: '_shared/nova-common.yaml#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '_shared/nova-common.yaml#/components/responses/Forbidden'
++        '404':
++          $ref: '_shared/nova-common.yaml#/components/responses/NotFound'
++        '429':
++          $ref: '_shared/nova-common.yaml#/components/responses/TooManyRequests'
++        '500':
++          $ref: '_shared/nova-common.yaml#/components/responses/ServerError'
++        '502':
++          $ref: '#/components/responses/CrmUnavailable'
++
++  /api/v1/call-summary/calls/detail:
++    post:
++      operationId: callSummaryGet
++      tags: [call-summary]
++      summary: Get one call with its summary, evidence and transcript
++      description: >-
++        Opens when a call in the list is clicked. Returns the call facts, where the summary
++        stands, the summary when it is `ready`, and the transcript text so that each fact can
++        be shown against the words it came from.
++
++
++        **Every successful open is recorded** in the transcript view log (who, when, which
++        call), as it is when a transcript is opened in the Call register. For that reason
++        this operation is **never called on a timer**: call it when the user opens a call,
++        and once more when `callSummaryStatus` reports that the status has changed.
++
++
++        404 when the transcript is not on one of the signed-in consultant's own calls, or
++        does not exist. `transcript.transcript_status_code: not_available` (a 200) means the
++        call was listed but its text has since been withdrawn: `transcript.body` is null,
++        the summary is still shown, and evidence quotes are shown without a jump to the
++        text.
++
++
++        The transcript can be long (a 15-minute call is about 2,500 words). The UI offers
++        find in text; it never caches the text or the summary beyond the open call.
++
++
++        While `summary_status_code` is `summarising`, the UI polls `callSummaryStatus`
++        every `in_progress_refresh_seconds`, not this operation.
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              allOf:
++                - $ref: '_shared/nova-common.yaml#/components/schemas/RequestContext'
++                - $ref: '#/components/schemas/CallRequest'
++              unevaluatedProperties: false
++            example:
++              tenant_id: STUK
++              company_code: STUK
++              branch_code: UK
++              user_id: AWALSH
++              browser_locale: en-GB
++              browser_timezone: Europe/London
++              ip_address: 203.0.113.42
++              transcript_id: '0193a1c4-1d9a-7e02-8f3b-6a4c0d7e5b12'
++      responses:
++        '200':
++          description: The call, its summary state, and the transcript.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/CallDetail'
++              example:
++                transcript_id: '0193a1c4-1d9a-7e02-8f3b-6a4c0d7e5b12'
++                call_id: '5d1a9c3e-8b2f-4c7d-a6e1-3f9b0d2c7e14'
++                called_on: '2026-12-10T09:53:52'
++                direction: in
++                duration_seconds: 911
++                client_display_name: null
++                client_number: '+44 ••• ••• 0962'
++                summary_status_code: ready
++                can_summarise_ind: false
++                failure: null
++                summary:
++                  lock_ver: 0
++                  headline: Family of four looking at two weeks in Kerala over Easter, budget about £9,000.
++                  sections:
++                    - section_code: customer_intent
++                      section_title: What the client wants
++                      state_code: mentioned
++                      items:
++                        - text: Two weeks in Kerala for the family over the Easter holidays.
++                          low_confidence_ind: false
++                          owner_code: null
++                          evidence:
++                            - quote_text: we were thinking Kerala for about two weeks over Easter
++                              start_offset: 57
++                              end_offset: 112
++                    - section_code: party
++                      section_title: Who is travelling
++                      state_code: mentioned
++                      items:
++                        - text: Two adults and two children.
++                          low_confidence_ind: false
++                          owner_code: null
++                          evidence:
++                            - quote_text: "it's the two of us and the two kids"
++                              start_offset: 114
++                              end_offset: 149
++                    - section_code: budget
++                      section_title: Budget
++                      state_code: mentioned
++                      items:
++                        - text: About £9,000 in total; said as a rough figure.
++                          low_confidence_ind: true
++                          owner_code: null
++                          evidence: []
++                    - section_code: concerns
++                      section_title: Concerns
++                      state_code: not_mentioned
++                      items: []
++                    - section_code: action_items
++                      section_title: Next steps
++                      state_code: mentioned
++                      items:
++                        - text: Send two outline itineraries by Friday.
++                          low_confidence_ind: false
++                          owner_code: consultant
++                          evidence:
++                            - quote_text: "I'll send you two outlines by Friday"
++                              start_offset: 202
++                              end_offset: 238
++                  warnings:
++                    - warning_code: quote_not_found
++                      section_code: budget
++                      message: The budget could not be tied to exact words in the call. Check it against the transcript.
++                  run:
++                    summarised_on: '2026-12-10T10:14:09Z'
++                    caller_code: job
++                    ai_agent_version: 1.0.0
++                    prompt_version: '3'
++                    model_name: claude-opus-5-5
++                transcript:
++                  transcript_status_code: available
++                  language_code: en
++                  transcribed_on: '2026-12-10T10:11:40'
++                  word_count: 44
++                  body: >-
++                    Good morning, Example Travel, Anna speaking. Hello, yes, we were thinking
++                    Kerala for about two weeks over Easter, it's the two of us and the two kids.
++                    Lovely. Do you have a budget in mind? Around nine, I'll send you two outlines
++                    by Friday.
++        '400':
++          $ref: '_shared/nova-common.yaml#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '_shared/nova-common.yaml#/components/responses/Forbidden'
++        '404':
++          $ref: '_shared/nova-common.yaml#/components/responses/NotFound'
++        '429':
++          $ref: '_shared/nova-common.yaml#/components/responses/TooManyRequests'
++        '500':
++          $ref: '_shared/nova-common.yaml#/components/responses/ServerError'
++        '502':
++          $ref: '#/components/responses/CrmUnavailable'
++
++  /api/v1/call-summary/calls/status:
++    post:
++      operationId: callSummaryStatus
++      tags: [call-summary]
++      summary: Check where the summary of one open call stands
++      description: >-
++        The light read the UI polls every `in_progress_refresh_seconds` while a call it has
++        open is `summarising` (X58). It returns the status only: no call facts, no summary,
++        no transcript. It reads no transcript, so it writes nothing to the transcript view
++        log, however often it is called.
++
++
++        It answers only for a call this consultant has just opened or started: a
++        `transcript_id` for which the same signed-in user had a 200 from `callSummaryGet`
++        or a 202 from `callSummarySummarise` on this service within the last 30 minutes.
++        Anything else is 404, exactly as for an unknown call, so it cannot be used to
++        discover other people's calls. On a 404 here the UI re-reads `callSummaryGet` once
++        (which checks the call again) and carries on from its answer.
++
++
++        When the status returned is no longer `summarising`, the UI stops polling and
++        re-reads `callSummaryGet` once to show the result.
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              allOf:
++                - $ref: '_shared/nova-common.yaml#/components/schemas/RequestContext'
++                - $ref: '#/components/schemas/CallRequest'
++              unevaluatedProperties: false
++            example:
++              tenant_id: STUK
++              company_code: STUK
++              branch_code: UK
++              user_id: AWALSH
++              browser_locale: en-GB
++              browser_timezone: Europe/London
++              ip_address: 203.0.113.42
++              transcript_id: '0193a0b2-55f1-7c9d-b204-1e7a9c3d6f08'
++      responses:
++        '200':
++          description: Where the summary stands now.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/CallSummaryStatus'
++              example:
++                transcript_id: '0193a0b2-55f1-7c9d-b204-1e7a9c3d6f08'
++                summary_status_code: summarising
++                can_summarise_ind: false
++        '400':
++          $ref: '_shared/nova-common.yaml#/components/responses/BadRequest'
++        '401':
++          $ref: '#/components/responses/Unauthorized'
++        '403':
++          $ref: '_shared/nova-common.yaml#/components/responses/Forbidden'
++        '404':
++          $ref: '_shared/nova-common.yaml#/components/responses/NotFound'
++        '429':
++          $ref: '_shared/nova-common.yaml#/components/responses/TooManyRequests'
++        '500':
++          $ref: '_shared/nova-common.yaml#/components/responses/ServerError'
++
++  /api/v1/call-summary/calls/summarise:
++    post:
++      operationId: callSummarySummarise
++      tags: [call-summary]
++      summary: Start summarising one call now
++      description: >-
++        "Summarise now" (D20). Allowed only when the call's `can_summarise_ind` is true: the
++        summary is `pending` or `failed`, or was left `summarising` by a run that has timed
++        out. The server claims the call, answers at once with `summarising`, and does the
++        work in the background: it carries on if the consultant leaves the screen. It may
++        take a few minutes. The UI then polls `callSummaryStatus` every
++        `in_progress_refresh_seconds` until the status changes, and re-reads
++        `callSummaryGet` once when it has (from the list, it re-reads the list instead).
++        Starting a summary reads the transcript, so it is recorded in the transcript view
++        log as one open.
++
++
++        The work acts as the signed-in consultant, so the sign-in must have enough life left
++        (D19). When it has not, the answer is 401 with `type`
++        `urn:nova:pulseiq-agents:sign-in-too-old`: the UI refreshes the sign-in and sends the
++        request again once, without troubling the user.
++
++
++        409 `urn:nova:pulseiq-agents:summary-not-startable` when the call is already being
++        summarised or already has a summary (someone or the pipeline got there first), or
++        when its transcript has become `not_available`: the UI simply re-reads the call.
++        Nothing is claimed in that last case. 429 `urn:nova:pulseiq-agents:daily-limit-reached` when
++        the installation's daily AI limit is used up: nothing is started and the call stays
++        as it was. 404 as for `callSummaryGet`.
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              allOf:
++                - $ref: '_shared/nova-common.yaml#/components/schemas/RequestContext'
++                - $ref: '#/components/schemas/CallRequest'
++              unevaluatedProperties: false
++            example:
++              tenant_id: STUK
++              company_code: STUK
++              branch_code: UK
++              user_id: AWALSH
++              browser_locale: en-GB
++              browser_timezone: Europe/London
++              ip_address: 203.0.113.42
++              transcript_id: '0193a0b2-55f1-7c9d-b204-1e7a9c3d6f08'
++      responses:
++        '202':
++          description: Claimed; summarising has started in the background.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/SummariseAccepted'
++              example:
++                transcript_id: '0193a0b2-55f1-7c9d-b204-1e7a9c3d6f08'
++                summary_status_code: summarising
++                can_summarise_ind: false
++        '400':
++          $ref: '_shared/nova-common.yaml#/components/responses/BadRequest'
++        '401':
++          description: >-
++            Not signed in, or the sign-in has too little life left to finish the work
++            (`urn:nova:pulseiq-agents:sign-in-too-old`, sent with
++            `WWW-Authenticate: Bearer error="invalid_token"`).
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++            WWW-Authenticate:
++              $ref: '#/components/headers/WWWAuthenticate'
++          content:
++            application/problem+json:
++              schema:
++                $ref: '_shared/nova-common.yaml#/components/schemas/ProblemDetails'
++              example:
++                type: urn:nova:pulseiq-agents:sign-in-too-old
++                title: Sign-in expires too soon
++                status: 401
++                detail: Your sign-in expires too soon to start this work. Sign in again, then retry.
++                correlation_id: 0193a2aa-4b10-7f3e-9d55-0c6e1a2b3c4d
++        '403':
++          $ref: '_shared/nova-common.yaml#/components/responses/Forbidden'
++        '404':
++          $ref: '_shared/nova-common.yaml#/components/responses/NotFound'
++        '409':
++          description: >-
++            The call is already being summarised or already has a summary
++            (`urn:nova:pulseiq-agents:summary-not-startable`). Re-read the call.
++          headers:
++            X-Correlation-ID:
++              $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++          content:
++            application/problem+json:
++              schema:
++                $ref: '_shared/nova-common.yaml#/components/schemas/ProblemDetails'
++              example:
++                type: urn:nova:pulseiq-agents:summary-not-startable
++                title: This call cannot be summarised now
++                status: 409
++                detail: This call cannot be summarised now. Open it again to see where it stands.
++                correlation_id: 0193a2aa-4b10-7f3e-9d55-0c6e1a2b3c4d
++        '429':
++          $ref: '#/components/responses/DailyLimitReached'
++        '500':
++          $ref: '_shared/nova-common.yaml#/components/responses/ServerError'
++        '502':
++          $ref: '#/components/responses/CrmUnavailable'
++
 +components:
 +  schemas:
 +    HealthResponse:
@@ -264,6 +849,389 @@ index 0000000..26d64ca
 +          type: string
 +          description: ISO 4217 code of the cost. Always `USD`.
 +
++    AsRecordedDateTime:
++      type: string
++      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$'
++      description: >-
++        A date and time EXACTLY as the phone system's call log recorded it, with no time zone
++        and no conversion (the same rule as the Call register, its decision C21). The UI
++        shows the value as given: it must NOT parse it as UTC or shift it to the browser's
++        zone.
++      example: '2026-12-10T09:53:52'
++
++    SummaryStatusCode:
++      type: string
++      description: >-
++        Open string. Where the summary of a call stands.
++        `pending`: transcribed, waiting for the pipeline's next run.
++        `summarising`: a run has claimed it and is working.
++        `ready`: there is a summary.
++        `failed`: the last attempt did not produce a summary; see `failure`.
++      example: ready
++
++    CallSummaryConfig:
++      type: object
++      required:
++        - summaries_enabled
++        - default_range_days
++        - max_range_days
++        - default_page_size
++        - in_progress_refresh_seconds
++      properties:
++        summaries_enabled:
++          type: boolean
++          description: False when call summaries are switched off for this tenant.
++        default_range_days:
++          type: integer
++          minimum: 1
++          description: Days the list shows when the screen opens, ending today and counting today.
++        max_range_days:
++          type: integer
++          minimum: 1
++          description: Longest date range the list accepts, counting both end days.
++        default_page_size:
++          type: integer
++          minimum: 1
++        in_progress_refresh_seconds:
++          type: integer
++          minimum: 5
++          description: >-
++            How often the UI may re-read while something is `summarising`. The UI never
++            re-reads on a timer otherwise.
++
++    CallsListFilters:
++      type: object
++      required: [from_date, to_date]
++      properties:
++        from_date:
++          $ref: '_shared/nova-common.yaml#/components/schemas/NovaDate'
++        to_date:
++          $ref: '_shared/nova-common.yaml#/components/schemas/NovaDate'
++        summary_status_code:
++          type: [string, 'null']
++          description: One `SummaryStatusCode` to show only those calls; null or absent for all.
++
++    CallRequest:
++      type: object
++      required: [transcript_id]
++      properties:
++        transcript_id:
++          type: string
++          format: uuid
++          description: The row's `transcript_id`, sent back unchanged.
++
++    StatusCount:
++      type: object
++      required: [summary_status_code, call_count]
++      properties:
++        summary_status_code:
++          $ref: '#/components/schemas/SummaryStatusCode'
++        call_count:
++          type: integer
++          minimum: 0
++
++    CallFacts:
++      type: object
++      required:
++        - transcript_id
++        - call_id
++        - called_on
++        - direction
++        - duration_seconds
++        - client_display_name
++        - client_number
++        - summary_status_code
++        - can_summarise_ind
++      properties:
++        transcript_id:
++          type: string
++          format: uuid
++          description: Opaque key of the call on this screen.
++        call_id:
++          type: string
++          maxLength: 40
++          description: >-
++            The phone system's call id, as the Call register shows it. For display in support
++            details only; the UI never sends it back. For a transferred call it is the leg
++            the consultant was on (the latest, when they were on more than one).
++        called_on:
++          $ref: '#/components/schemas/AsRecordedDateTime'
++        direction:
++          type: string
++          description: Open string. Today `in` or `out`; anything else is shown as given.
++          example: in
++        duration_seconds:
++          type: integer
++          minimum: 0
++        client_display_name:
++          type: [string, 'null']
++          description: >-
++            The client the call log links the call to, decoded at read time. Null when the
++            call is not linked to a client (a new enquirer, for example).
++        client_number:
++          type: [string, 'null']
++          description: The other party's phone number, masked to its last 4 digits, in the form Nova.CRM.Api sends it. Never the full number. Null when the call log holds none.
++        summary_status_code:
++          $ref: '#/components/schemas/SummaryStatusCode'
++        can_summarise_ind:
++          type: boolean
++          description: >-
++            True when "Summarise now" is allowed for this call. Worked out by the server; the
++            UI never derives it from the status. False on `callSummaryGet` when the
++            transcript is `not_available`: there is no text to summarise.
++
++    CallRow:
++      allOf:
++        - $ref: '#/components/schemas/CallFacts'
++        - type: object
++          required: [headline, warning_count]
++          properties:
++            headline:
++              type: [string, 'null']
++              maxLength: 200
++              description: One line from the summary. Null unless the status is `ready`.
++            warning_count:
++              type: integer
++              minimum: 0
++              description: Warnings on the summary; 0 unless the status is `ready`.
++
++    CallsPage:
++      allOf:
++        - $ref: '_shared/nova-common.yaml#/components/schemas/PageMeta'
++        - type: object
++          required: [consultant_linked, transcripts_enabled, counts, rows]
++          properties:
++            consultant_linked:
++              type: boolean
++              description: >-
++                False when the signed-in user could not be tied to their phone account
++                (X59). `rows` is then empty: the UI says the phone account is not linked to
++                the user, never "no calls".
++            transcripts_enabled:
++              type: boolean
++              description: >-
++                False when call transcripts are switched off for this tenant. `rows` is then
++                empty and the UI says so.
++            counts:
++              type: array
++              description: Calls per status across the whole date range, ignoring the status filter.
++              items:
++                $ref: '#/components/schemas/StatusCount'
++            rows:
++              type: array
++              items:
++                $ref: '#/components/schemas/CallRow'
++
++    Evidence:
++      type: object
++      required: [quote_text, start_offset, end_offset]
++      description: >-
++        Words from the call that support an item, found word for word in the transcript by
++        the server. `transcript.body.substring(start_offset, end_offset)` is exactly
++        `quote_text` in the browser: offsets count UTF-16 code units from 0, the end is
++        exclusive. When `transcript.body` is null the UI shows `quote_text` on its own.
++      properties:
++        quote_text:
++          type: string
++        start_offset:
++          type: integer
++          minimum: 0
++        end_offset:
++          type: integer
++          minimum: 1
++
++    SummaryItem:
++      type: object
++      required: [text, low_confidence_ind, owner_code, evidence]
++      properties:
++        text:
++          type: string
++          description: One fact, in plain words.
++        low_confidence_ind:
++          type: boolean
++          description: >-
++            True when the item needs the consultant's eye: unclear words in the recording, an
++            ambiguous number, or no exact quote found. Always paired with a warning.
++        owner_code:
++          type: [string, 'null']
++          description: >-
++            Open string. Only on next steps: who is to do it, `consultant` or `client`. Null
++            everywhere else.
++        evidence:
++          type: array
++          description: May be empty. Most items have one entry; a few have two or three.
++          items:
++            $ref: '#/components/schemas/Evidence'
++
++    SummarySection:
++      type: object
++      required: [section_code, section_title, state_code, items]
++      properties:
++        section_code:
++          type: string
++          description: >-
++            Open string. First release: `customer_intent`, `party`, `travel_dates`, `budget`,
++            `destinations`, `must_haves`, `nice_to_haves`, `concerns`, `open_questions`,
++            `urgency`, `action_items`. Sent in display order.
++        section_title:
++          type: string
++          description: The heading to show, from the server.
++        state_code:
++          type: string
++          description: >-
++            Open string. `mentioned`: `items` has at least one entry. `not_mentioned`: the
++            call did not cover it; `items` is empty and the UI says so.
++        items:
++          type: array
++          items:
++            $ref: '#/components/schemas/SummaryItem'
++
++    SummaryWarning:
++      type: object
++      required: [warning_code, section_code, message]
++      properties:
++        warning_code:
++          type: string
++          description: >-
++            Open string. First release: `quote_not_found`, `unclear_audio`,
++            `ambiguous_value`, `short_call`, `language_not_english`.
++        section_code:
++          type: [string, 'null']
++          description: The section it is about; null when it is about the whole summary.
++        message:
++          type: string
++          description: Plain words for the consultant. Never contains transcript text.
++
++    SummaryRun:
++      type: object
++      required: [summarised_on, caller_code, ai_agent_version, prompt_version, model_name]
++      description: How this summary was made. Shown small, for support and trust.
++      properties:
++        summarised_on:
++          $ref: '_shared/nova-common.yaml#/components/schemas/NovaUtcTimestamp'
++        caller_code:
++          type: string
++          description: Open string. `job` (the pipeline) or `api` (Summarise now).
++        ai_agent_version:
++          type: string
++          description: Code version of the AI agent that made the summary (log X24).
++        prompt_version:
++          type: [string, 'null']
++          description: Null when no model was called (a call too short to summarise).
++        model_name:
++          type: [string, 'null']
++          description: Null when no model was called (a call too short to summarise).
++
++    CallSummary:
++      type: object
++      required: [lock_ver, headline, sections, warnings, run]
++      properties:
++        lock_ver:
++          $ref: '_shared/nova-common.yaml#/components/schemas/LockVer'
++        headline:
++          type: string
++          maxLength: 200
++        sections:
++          type: array
++          items:
++            $ref: '#/components/schemas/SummarySection'
++        warnings:
++          type: array
++          items:
++            $ref: '#/components/schemas/SummaryWarning'
++        run:
++          $ref: '#/components/schemas/SummaryRun'
++
++    SummaryFailure:
++      type: object
++      required: [failure_class_code, message, failed_on]
++      properties:
++        failure_class_code:
++          type: string
++          description: >-
++            Open string, for support. `llm_provider`, `credential`, `limit`, `logic`, or
++            `transcript_unavailable`.
++        message:
++          type: string
++          description: Plain words for the consultant, saying whether trying again can help.
++        failed_on:
++          $ref: '_shared/nova-common.yaml#/components/schemas/NovaUtcTimestamp'
++
++    Transcript:
++      type: object
++      required: [transcript_status_code, language_code, transcribed_on, word_count, body]
++      properties:
++        transcript_status_code:
++          type: string
++          description: >-
++            Open string. `available`, or `not_available` when the text has been withdrawn
++            since the call was listed (`body` is then null).
++        language_code:
++          type: [string, 'null']
++        transcribed_on:
++          oneOf:
++            - $ref: '#/components/schemas/AsRecordedDateTime'
++            - type: 'null'
++        word_count:
++          type: [integer, 'null']
++        body:
++          type: [string, 'null']
++          description: >-
++            The transcript text, plain, as stored: one run of text with no speaker names and
++            no timings. Never cached by the UI.
++
++    CallDetail:
++      allOf:
++        - $ref: '#/components/schemas/CallFacts'
++        - type: object
++          required: [summary, failure, transcript]
++          properties:
++            summary:
++              oneOf:
++                - $ref: '#/components/schemas/CallSummary'
++                - type: 'null'
++              description: Null unless `summary_status_code` is `ready`.
++            failure:
++              oneOf:
++                - $ref: '#/components/schemas/SummaryFailure'
++                - type: 'null'
++              description: Null unless `summary_status_code` is `failed`.
++            transcript:
++              $ref: '#/components/schemas/Transcript'
++
++    CallSummaryStatus:
++      type: object
++      required: [transcript_id, summary_status_code, can_summarise_ind]
++      properties:
++        transcript_id:
++          type: string
++          format: uuid
++        summary_status_code:
++          $ref: '#/components/schemas/SummaryStatusCode'
++        can_summarise_ind:
++          type: boolean
++
++    SummariseAccepted:
++      type: object
++      required: [transcript_id, summary_status_code, can_summarise_ind]
++      properties:
++        transcript_id:
++          type: string
++          format: uuid
++        summary_status_code:
++          $ref: '#/components/schemas/SummaryStatusCode'
++        can_summarise_ind:
++          type: boolean
++
++  headers:
++    WWWAuthenticate:
++      description: >-
++        `Bearer` when no token was sent; `Bearer error="invalid_token"` when a token was sent
++        and refused. Never `error_description`, which could quote the token's claims (X46).
++      required: true
++      schema:
++        type: string
++
 +  responses:
 +    Unauthorized:
 +      description: >-
@@ -275,12 +1243,7 @@ index 0000000..26d64ca
 +        X-Correlation-ID:
 +          $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
 +        WWW-Authenticate:
-+          description: >-
-+            `Bearer` when no token was sent; `Bearer error="invalid_token"` when a token was
-+            sent and refused. Never `error_description`, which could quote the token's claims.
-+          required: true
-+          schema:
-+            type: string
++          $ref: '#/components/headers/WWWAuthenticate'
 +      content:
 +        application/problem+json:
 +          schema:
@@ -294,15 +1257,16 @@ index 0000000..26d64ca
 +
 +    DailyLimitReached:
 +      description: >-
-+        The installation's daily AI cost limit is reached, so no model call was made. `type`
-+        is `urn:nova:pulseiq-agents:daily-limit-reached`. `Retry-After` is the number of
-+        seconds until the tenant's next day begins. Not a rate limit: retrying sooner is
-+        refused the same way.
++        Too many requests, or the installation's daily AI cost limit is reached
++        (`urn:nova:pulseiq-agents:daily-limit-reached`): nothing is started and the call stays
++        as it was. For the daily limit, `Retry-After` is the number of seconds until the
++        tenant's next day begins; retrying sooner is refused the same way. Same as the M1-S0
++        service contract.
 +      headers:
 +        X-Correlation-ID:
 +          $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
 +        Retry-After:
-+          description: Seconds until the tenant's next day begins.
++          description: Seconds until the tenant's next day begins (daily limit only).
 +          required: true
 +          schema:
 +            type: integer
@@ -317,7 +1281,7 @@ index 0000000..26d64ca
 +            detail: >-
 +              The daily AI cost limit for this installation has been reached, so no AI call
 +              was made. Try again tomorrow, or ask your administrator to raise the limit.
-+            correlation_id: 0193e0a6-7b5c-7d2e-9f1a-2b3c4d5e6f70
++            correlation_id: 0193a2aa-4b10-7f3e-9d55-0c6e1a2b3c4d
 +
 +    ModelFailed:
 +      description: >-
@@ -361,6 +1325,26 @@ index 0000000..26d64ca
 +              The AI provider rejected this installation's model key. Ask your administrator
 +              to check the model key.
 +            correlation_id: 0193e0a6-7b5c-7d2e-9f1a-2b3c4d5e6f70
++
++    CrmUnavailable:
++      description: >-
++        Nova.CRM.Api, which holds the call log and the transcripts, could not be reached,
++        timed out or failed (`urn:nova:pulseiq-agents:crm-unavailable`). Nothing was started.
++        The UI shows a plain "calls cannot be loaded just now, try again shortly" message and
++        does not retry on its own.
++      headers:
++        X-Correlation-ID:
++          $ref: '_shared/nova-common.yaml#/components/headers/XCorrelationID'
++      content:
++        application/problem+json:
++          schema:
++            $ref: '_shared/nova-common.yaml#/components/schemas/ProblemDetails'
++          example:
++            type: urn:nova:pulseiq-agents:crm-unavailable
++            title: Calls cannot be loaded just now
++            status: 502
++            detail: The call records could not be reached. Try again shortly.
++            correlation_id: 0193a2aa-4b10-7f3e-9d55-0c6e1a2b3c4d
 +
 +  securitySchemes:
 +    bearerAuth:

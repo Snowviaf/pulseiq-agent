@@ -153,6 +153,34 @@ def load_yaml(path: Path) -> dict[str, Any]:
     return loaded
 
 
+# Operations merged into the contract (M1-S1 task 2) whose routes are built in task 6. Task 6
+# empties this set; until then the comparison leaves them out, and fails if one of them is
+# built while still listed here, so the set cannot outlive its reason.
+NOT_BUILT_YET: frozenset[str] = frozenset(
+    {
+        "POST /api/v1/call-summary/config",
+        "POST /api/v1/call-summary/calls",
+        "POST /api/v1/call-summary/calls/detail",
+        "POST /api/v1/call-summary/calls/status",
+        "POST /api/v1/call-summary/calls/summarise",
+    }
+)
+
+
+def without_not_built_yet(
+    contract: dict[str, Any], generated: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """The contract summary without the operations in :data:`NOT_BUILT_YET`, and a problem line
+    for each listed operation that is missing from the contract or already generated."""
+    problems = [
+        f"/{key}: listed as not built yet, but "
+        + ("missing from the contract" if key not in contract else "the route exists")
+        for key in sorted(NOT_BUILT_YET)
+        if key not in contract or key in generated
+    ]
+    return {k: v for k, v in contract.items() if k not in NOT_BUILT_YET}, problems
+
+
 def differences(expected: Any, actual: Any, where: str = "") -> list[str]:
     """Every place two summaries differ, as readable lines."""
     if isinstance(expected, dict) and isinstance(actual, dict):

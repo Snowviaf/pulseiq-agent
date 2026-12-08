@@ -15,7 +15,13 @@ import pytest
 
 from pulseiq_agents.api.app import create_app
 from pulseiq_agents.platform.config import Settings
-from tests.contract_summary import differences, load_yaml, summarise
+from tests.contract_summary import (
+    NOT_BUILT_YET,
+    differences,
+    load_yaml,
+    summarise,
+    without_not_built_yet,
+)
 from tests.support import make_services
 
 REPOSITORY = Path(__file__).parent.parent
@@ -39,10 +45,24 @@ def _generated(settings: Settings) -> dict[str, Any]:
 @needs_shared
 def test_generated_spec_matches_the_contract(settings: Settings) -> None:
     shared = load_yaml(SHARED)
+    generated = summarise(_generated(settings), None)
+    contract, problems = without_not_built_yet(summarise(load_yaml(CONTRACT), shared), generated)
+
+    assert problems + differences(contract, generated) == []
+
+
+@needs_shared
+def test_an_operation_cannot_stay_on_the_not_built_yet_list_once_built(settings: Settings) -> None:
+    """Guard: a route that exists while still listed as not built is reported."""
+    shared = load_yaml(SHARED)
     contract = summarise(load_yaml(CONTRACT), shared)
     generated = summarise(_generated(settings), None)
+    listed = sorted(NOT_BUILT_YET)[0]
+    generated[listed] = contract[listed]
 
-    assert differences(contract, generated) == []
+    _, problems = without_not_built_yet(contract, generated)
+
+    assert problems == [f"/{listed}: listed as not built yet, but the route exists"]
 
 
 @needs_shared

@@ -29,7 +29,13 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPOSITORY))
 
 import yaml  # noqa: E402 - after the path insert, on purpose
-from tests.contract_summary import differences, load_yaml, summarise  # noqa: E402
+from tests.contract_summary import (  # noqa: E402
+    NOT_BUILT_YET,
+    differences,
+    load_yaml,
+    summarise,
+    without_not_built_yet,
+)
 
 CONTRACT = REPOSITORY / "contract" / "openapi-pulseiq-agents.yaml"
 DEFAULT_NOVADHRUV_OPENAPI = REPOSITORY.parent / "Nova" / "dotnet" / "novadhruv" / "openapi"
@@ -158,10 +164,16 @@ def compare(novadhruv_openapi: Path) -> bool:
     settings = load_settings(write_settings(Path(tempfile.mkdtemp()), settings_document()), {})
     generated = create_app(make_services(settings)).openapi()
     shared = load_yaml(novadhruv_openapi / "_shared" / "nova-common.yaml")
-    found = differences(summarise(load_yaml(CONTRACT), shared), summarise(generated, None))
+    actual = summarise(generated, None)
+    contract, problems = without_not_built_yet(summarise(load_yaml(CONTRACT), shared), actual)
+    found = problems + differences(contract, actual)
     print(f"Generated spec vs contract: {len(found)} difference(s)")
     for line in found:
         print(f"  {line}")
+    if NOT_BUILT_YET:
+        print(f"  NOT COMPARED, routes not built yet ({len(NOT_BUILT_YET)}):")
+        for key in sorted(NOT_BUILT_YET):
+            print(f"    {key}")
     return not found
 
 
@@ -180,7 +192,10 @@ def main() -> int:
     relapse_ok = relapse(folder)
     compare_ok = compare(folder)
     passed = lint_ok and relapse_ok and compare_ok
-    print("CONTRACT CHECK PASSED" if passed else "CONTRACT CHECK FAILED")
+    verdict = "CONTRACT CHECK PASSED" if passed else "CONTRACT CHECK FAILED"
+    if passed and NOT_BUILT_YET:
+        verdict += f" (except {len(NOT_BUILT_YET)} operations not built yet)"
+    print(verdict)
     return 0 if passed else 1
 
 

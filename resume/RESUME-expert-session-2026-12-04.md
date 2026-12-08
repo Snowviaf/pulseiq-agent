@@ -239,7 +239,7 @@ The verified zips are cached in the session scratchpad (`...\scratchpad\dl\pg` a
 
 ## M1-S1 (call summary): built on the CRM fake, 8 Dec 2026 (tasks 2 to 9)
 
-The expert gave "go" for tasks 2 to 9 on the fake (log round 13). Documents: card `docs\delivery\M1-S1.md` (estimate 7 man-days), contract `docspi\openapi-pulseiq-agents.call-summary.yaml` (0.2.0, not issued, merged here), technical notes `docspi\call-summary-technical-notes.md` (v0.4), CRM contract 0.6.1.
+The expert gave "go" for tasks 2 to 9 on the fake (log round 13). Documents: card `docs\delivery\M1-S1.md` (estimate 7 man-days), contract `docs\api\openapi-pulseiq-agents.call-summary.yaml` (0.2.0, not issued, merged here), technical notes `docs\api\call-summary-technical-notes.md` (v0.4), CRM contract 0.6.1.
 
 **Commits:** `a0f3597` patch 04 to columns 1235-1244 (X61) · `a8f9b38` task 2 contract · `1f91935` task 3 CRM client · `ec7c6f7` task 4 summary table, patch 06 · `b0ad771` patch 01 CRM row (X76) · `57630df` task 5 agent · `3e7e38a` task 6 operations · `71977a5` fixes X78/X79 · `ff07649` task 7 pipeline command · `59d4e84` task 8 golden set · task 9 self-verify (this commit).
 

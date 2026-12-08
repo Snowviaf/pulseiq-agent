@@ -31,7 +31,7 @@ The rules from the original prompt still hold:
 
 | What | Where |
 |---|---|
-| Repository | `E:\Work\ISG\pulseiq-agent`, branch `main`, **no remote** (do not create one) |
+| Repository | `E:\Work\ISG\pulseiq-agent`, branch `main`, remote `origin` = `https://github.com/Snowviaf/pulseiq-agent.git` (push only when RJ asks) |
 | NovaDhruv (.NET) repository, read only | `E:\Work\ISG\Nova\dotnet\novadhruv` |
 | Expert folder | `E:\Work\ISG\Nova\expert\pulseiq-platform` |
 | Stage 0 reply / first report | `M1-S0-stage0-reply.md`, `M1-S0-report.md` (history; do not keep adding md reports) |
